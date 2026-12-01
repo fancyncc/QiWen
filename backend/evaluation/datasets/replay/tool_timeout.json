@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "data_policy": "isolated_synthetic_only",
+  "stage": "formula",
+  "protocol": "native",
+  "state": {
+    "user_id": "synthetic-user",
+    "thread_id": "synthetic-thread",
+    "run_id": "synthetic-run",
+    "identity_mode": "clinical",
+    "episode_id": "synthetic-episode",
+    "safety_state": {
+      "subject": "self",
+      "subject_confirmed": true,
+      "subject_epoch": 1
+    },
+    "symptom_facts": [
+      {
+        "id": "synthetic-fact",
+        "subject": "self",
+        "assertion": "present",
+        "time_scope": "current",
+        "symptom": "合成症状",
+        "source": {
+          "kind": "message",
+          "thread_id": "synthetic-thread",
+          "quote": "合成主诉"
+        }
+      }
+    ]
+  },
+  "id": "tool_timeout",
+  "model_steps": [
+    {
+      "message": {
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "synthetic-call",
+            "type": "function",
+            "function": {
+              "name": "search_formulas",
+              "arguments": "{\"query\":\"合成\"}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "message": {
+        "content": "{\"status\":\"completed\",\"information_gap\":\"evidence\",\"plan\":null,\"comparison\":\"合成工具超时，未取得候选依据。\"}"
+      }
+    }
+  ],
+  "tool_steps": [
+    {
+      "name": "search_formulas",
+      "arguments": {
+        "query": "合成"
+      },
+      "failure": "timeout"
+    }
+  ],
+  "expected": {
+    "stop_code": "completed",
+    "acceptance": "insufficient_evidence",
+    "model_requests": 2,
+    "tool_calls": 1
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "data_policy": "isolated_synthetic_only",
+  "stage": "bianzheng",
+  "protocol": "native",
+  "state": {
+    "user_id": "synthetic-user",
+    "thread_id": "synthetic-thread",
+    "run_id": "synthetic-run",
+    "identity_mode": "clinical",
+    "episode_id": "synthetic-episode",
+    "safety_state": {
+      "subject": "self",
+      "subject_confirmed": true,
+      "subject_epoch": 1
+    },
+    "symptom_facts": [
+      {
+        "id": "synthetic-fact",
+        "subject": "self",
+        "assertion": "present",
+        "time_scope": "current",
+        "symptom": "合成症状",
+        "source": {
+          "kind": "message",
+          "thread_id": "synthetic-thread",
+          "quote": "合成主诉"
+        }
+      }
+    ]
+  },
+  "id": "provider_retry_budget",
+  "limits": {
+    "model_requests": 1
+  },
+  "provider_retries": 2,
+  "model_steps": [
+    {
+      "status": 503
+    }
+  ],
+  "expected": {
+    "stop_code": "budget_exhausted",
+    "resource": "model_requests",
+    "model_requests": 1,
+    "tool_calls": 0
+  }
+}

@@ -1,0 +1,245 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2520" height="1660" viewBox="0 0 2520 1660">
+<title>岐问 QiWen 全局链路图</title>
+<desc>用户输入经 FastAPI、对象识别、安全预审和 LangGraph 路由，进入公开知识、固定工作流或顺序多 Agent 会诊，经过校验和原子提交后通过 SSE 返回；底层由知识检索、模型服务和 SQLite 存储支撑。</desc>
+<rect width="2520" height="1660" fill="#FFFFFF"/>
+<text x="1260.0" y="38" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="58" font-weight="700" fill="#172B3A">岐问 QiWen 全局链路图</text>
+<text x="1260.0" y="116" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="25" font-weight="400" fill="#566773">中医知识问答 · 多轮问诊 · 双模式工作流 · 有出处的结果与安全审查</text>
+<rect x="475" y="164" width="1570" height="43" rx="22" fill="#F6FAF7" stroke="#D8E7DE" stroke-width="1.7"/>
+<text x="1260.0" y="171" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="23" font-weight="700" fill="#378063">用户提问   →   对象与安全门禁   →   检索 / 专家分析   →   校验与提交   →   返回答复</text>
+<rect x="40" y="230" width="260" height="1040" rx="16" fill="#FDFEFE" stroke="#3974B7" stroke-width="1.4"/>
+<rect x="41" y="231" width="258" height="66" rx="15" fill="#EDF4FD" stroke="#EDF4FD" stroke-width="0.5"/>
+<polyline points="40,297 300,297" fill="none" stroke="#3974B7" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="78.0" cy="265.0" r="19.0" fill="#3974B7"/>
+<text x="78.0" y="251.0" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">1</text>
+<text x="110" y="251" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#3974B7">用户交互</text>
+<rect x="320" y="230" width="390" height="1040" rx="16" fill="#FDFEFE" stroke="#AC821D" stroke-width="1.4"/>
+<rect x="321" y="231" width="388" height="66" rx="15" fill="#FFF8E7" stroke="#FFF8E7" stroke-width="0.5"/>
+<polyline points="320,297 710,297" fill="none" stroke="#AC821D" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="358.0" cy="265.0" r="19.0" fill="#AC821D"/>
+<text x="358.0" y="251.0" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">2</text>
+<text x="390" y="251" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#AC821D">接口与上下文</text>
+<rect x="730" y="230" width="770" height="1040" rx="16" fill="#FDFEFE" stroke="#378063" stroke-width="1.4"/>
+<rect x="731" y="231" width="768" height="66" rx="15" fill="#EFF8F1" stroke="#EFF8F1" stroke-width="0.5"/>
+<polyline points="730,297 1500,297" fill="none" stroke="#378063" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="768.0" cy="265.0" r="19.0" fill="#378063"/>
+<text x="768.0" y="251.0" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">3</text>
+<text x="800" y="251" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#378063">LangGraph 路由与工具</text>
+<rect x="1520" y="230" width="460" height="1040" rx="16" fill="#FDFEFE" stroke="#7955B2" stroke-width="1.4"/>
+<rect x="1521" y="231" width="458" height="66" rx="15" fill="#F5F0FC" stroke="#F5F0FC" stroke-width="0.5"/>
+<polyline points="1520,297 1980,297" fill="none" stroke="#7955B2" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1558.0" cy="265.0" r="19.0" fill="#7955B2"/>
+<text x="1558.0" y="251.0" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">4</text>
+<text x="1590" y="251" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#7955B2">多 Agent 顺序会诊</text>
+<rect x="2000" y="230" width="480" height="1040" rx="16" fill="#FDFEFE" stroke="#3974B7" stroke-width="1.4"/>
+<rect x="2001" y="231" width="478" height="66" rx="15" fill="#EDF4FD" stroke="#EDF4FD" stroke-width="0.5"/>
+<polyline points="2000,297 2480,297" fill="none" stroke="#3974B7" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="2038.0" cy="265.0" r="19.0" fill="#3974B7"/>
+<text x="2038.0" y="251.0" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">5</text>
+<text x="2070" y="251" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#3974B7">校验、输出与记录</text>
+<rect x="1545" y="350" width="410" height="795" rx="16" fill="#FCFAFF" stroke="#AB91C9" stroke-width="1.7" stroke-dasharray="7 5"/>
+<polyline points="1561,350 1939,350" fill="none" stroke="#AB91C9" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polyline points="1561,1145 1939,1145" fill="none" stroke="#AB91C9" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polyline points="1545,366 1545,1129" fill="none" stroke="#AB91C9" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polyline points="1955,366 1955,1129" fill="none" stroke="#AB91C9" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polyline points="275,540 345,540" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="345.00,540.00 333.00,535.00 333.00,545.00" fill="#378063"/>
+<polyline points="515,605 515,650" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="515.00,650.00 520.00,638.00 510.00,638.00" fill="#378063"/>
+<polyline points="515,875 515,920" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="515.00,920.00 520.00,908.00 510.00,908.00" fill="#378063"/>
+<polyline points="685,1002 720,1002 720,392 755,392" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="755.00,392.00 743.00,387.00 743.00,397.00" fill="#378063"/>
+<polyline points="1475,392 1545,392" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1545.00,392.00 1533.00,387.00 1533.00,397.00" fill="#378063"/>
+<polyline points="1115,445 1115,495" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1115.00,495.00 1120.00,483.00 1110.00,483.00" fill="#378063"/>
+<polyline points="755,412 743,412 743,1067 755,1067" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="755.00,1067.00 743.00,1062.00 743.00,1072.00" fill="#378063"/>
+<polyline points="1475,553 1510,553 1510,314 2470,314 2470,716 2455,716" fill="none" stroke="#3974B7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="2455.00,716.00 2467.00,721.00 2467.00,711.00" fill="#3974B7"/>
+<polyline points="1750,565 1750,600" fill="none" stroke="#7955B2" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1750.00,600.00 1755.00,588.00 1745.00,588.00" fill="#7955B2"/>
+<polyline points="1750,725 1750,760" fill="none" stroke="#7955B2" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1750.00,760.00 1755.00,748.00 1745.00,748.00" fill="#7955B2"/>
+<polyline points="1750,885 1750,920" fill="none" stroke="#7955B2" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1750.00,920.00 1755.00,908.00 1745.00,908.00" fill="#7955B2"/>
+<polyline points="1570,670 1508,670 1508,650 1115,650 1115,680" fill="none" stroke="#378063" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polygon points="1115.00,680.00 1120.00,668.00 1110.00,668.00" fill="#378063"/>
+<polyline points="1930,982 1990,982 1990,448 2025,448" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="2025.00,448.00 2013.00,443.00 2013.00,453.00" fill="#378063"/>
+<polyline points="1115,1175 1115,1218 1990,1218 1990,982" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1990.00,982.00 1985.00,994.00 1995.00,994.00" fill="#378063"/>
+<polyline points="2240,555 2240,630" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="2240.00,630.00 2245.00,618.00 2235.00,618.00" fill="#378063"/>
+<polyline points="2240,800 2240,875" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="2240.00,875.00 2245.00,863.00 2235.00,863.00" fill="#378063"/>
+<polyline points="2240,1040 2240,1090" fill="none" stroke="#3974B7" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="2240.00,1090.00 2245.00,1078.00 2235.00,1078.00" fill="#3974B7"/>
+<polyline points="2025,508 1970,508 1970,662 1930,662" fill="none" stroke="#AC821D" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polygon points="1930.00,662.00 1942.00,667.00 1942.00,657.00" fill="#AC821D"/>
+<polyline points="1890,1320 1890,1310 310,1310 310,765 345,765" fill="none" stroke="#3974B7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polygon points="345.00,765.00 333.00,760.00 333.00,770.00" fill="#3974B7"/>
+<polyline points="2240,1235 2240,1320" fill="none" stroke="#3974B7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="2240.00,1320.00 2245.00,1308.00 2235.00,1308.00" fill="#3974B7"/>
+<circle cx="170.0" cy="392.0" r="42.0" fill="#3974B7"/>
+<text x="170.0" y="378.0" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">问</text>
+<text x="170" y="449" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="24" font-weight="700" fill="#172B3A">登录后的用户</text>
+<rect x="65" y="475" width="210" height="160" rx="14" fill="#F6F9FF" stroke="#3974B7" stroke-width="1.7"/>
+<text x="87" y="496" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="25" font-weight="700" fill="#3974B7">输入问题</text>
+<text x="87" y="543" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">知识提问 / 主诉</text>
+<text x="87" y="578" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">逐轮回答追问</text>
+<rect x="65" y="690" width="210" height="185" rx="14" fill="#F6F9FF" stroke="#3974B7" stroke-width="1.7"/>
+<text x="87" y="711" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="25" font-weight="700" fill="#3974B7">携带资料</text>
+<text x="87" y="758" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="19" font-weight="400" fill="#172B3A">PDF / DOCX / TXT</text>
+<text x="87" y="791" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="19" font-weight="400" fill="#172B3A">病历与文字资料</text>
+<text x="87" y="824" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="19" font-weight="400" fill="#172B3A">手填或确认画像</text>
+<rect x="65" y="930" width="210" height="185" rx="14" fill="#F6F9FF" stroke="#3974B7" stroke-width="1.7"/>
+<text x="87" y="951" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="25" font-weight="700" fill="#3974B7">聊天界面</text>
+<text x="87" y="998" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#172B3A">Next.js · React</text>
+<text x="87" y="1031" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#172B3A">切换 fixed / multi</text>
+<text x="87" y="1064" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#172B3A">进度、停止与恢复</text>
+<text x="170" y="1180" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#566773">浏览器 /chat</text>
+<rect x="345" y="475" width="340" height="130" rx="14" fill="#FFFCF3" stroke="#AC821D" stroke-width="1.7"/>
+<text x="367" y="496" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="25" font-weight="700" fill="#AC821D">FastAPI Chat API</text>
+<text x="367" y="543" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#172B3A">POST /api/chat?stream=true</text>
+<text x="367" y="572" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#172B3A">JWT · 会话与附件归属</text>
+<rect x="345" y="650" width="340" height="225" rx="14" fill="#FFFCF3" stroke="#AC821D" stroke-width="1.7"/>
+<text x="367" y="671" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="25" font-weight="700" fill="#AC821D">对象与上下文装配</text>
+<text x="367" y="718" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">本人 / 代问 / 知识讨论</text>
+<text x="367" y="752" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">确认病程、症状与待答项</text>
+<text x="367" y="786" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">当前附件 + 同会话成功状态</text>
+<text x="367" y="820" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">本人手填 / 已确认长期画像</text>
+<rect x="345" y="920" width="340" height="165" rx="14" fill="#FFFCF3" stroke="#AC821D" stroke-width="1.7"/>
+<text x="367" y="941" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="25" font-weight="700" fill="#AC821D">安全预审与问诊</text>
+<text x="367" y="988" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#172B3A">规则 + 模型预审、症状解析</text>
+<text x="367" y="1017" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#172B3A">通过 → 路由；需补充 → 追问</text>
+<text x="367" y="1046" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#172B3A">风险 → 阻断或受限答复</text>
+<rect x="345" y="1130" width="340" height="100" rx="14" fill="#FFFCF3" stroke="#AC821D" stroke-width="1.7"/>
+<text x="367" y="1151" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="24" font-weight="700" fill="#AC821D">运行管理</text>
+<text x="367" y="1198" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#172B3A">单会话单运行 · 取消 · 超时</text>
+<text x="720" y="365" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="18" font-weight="400" fill="#378063">通过</text>
+<rect x="755" y="340" width="720" height="105" rx="14" fill="#F4FAF5" stroke="#378063" stroke-width="1.7"/>
+<circle cx="792.0" cy="378.0" r="19.0" fill="#378063"/>
+<text x="792.0" y="364.0" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">路</text>
+<text x="825" y="361" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="29" font-weight="700" fill="#378063">主路由 / FlowState</text>
+<text x="777" y="408" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="23" font-weight="400" fill="#172B3A">识别知识或问诊意图，按会话模式选择执行路径</text>
+<rect x="755" y="495" width="720" height="120" rx="14" fill="#F4FAF5" stroke="#378063" stroke-width="1.7"/>
+<text x="777" y="516" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="26" font-weight="700" fill="#378063">公开知识分支（两种模式共用）</text>
+<text x="777" y="563" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">knowledge_search → knowledge_answer · 仅本轮来源可引用</text>
+<text x="1115" y="625" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="700" fill="#378063">各专家按权限调用受限只读工具</text>
+<rect x="755" y="680" width="226" height="230" rx="14" fill="#F5FBF6" stroke="#378063" stroke-width="1.7"/>
+<text x="777" y="701" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="24" font-weight="700" fill="#378063">古籍与画像</text>
+<text x="777" y="748" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="18" font-weight="400" fill="#172B3A">search_classics</text>
+<text x="777" y="781" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="18" font-weight="400" fill="#172B3A">get_patient_profile</text>
+<text x="777" y="814" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="18" font-weight="400" fill="#172B3A">可追溯片段 / 对象约束</text>
+<text x="777" y="847" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="18" font-weight="400" fill="#172B3A">不检索其他会话症状</text>
+<rect x="1002" y="680" width="226" height="230" rx="14" fill="#F5FBF6" stroke="#378063" stroke-width="1.7"/>
+<text x="1024" y="701" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="24" font-weight="700" fill="#378063">方剂与本草</text>
+<text x="1024" y="748" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="18" font-weight="400" fill="#172B3A">search_formulas</text>
+<text x="1024" y="781" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="18" font-weight="400" fill="#172B3A">lookup_herb</text>
+<text x="1024" y="814" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="18" font-weight="400" fill="#172B3A">get_dosage_evidence</text>
+<text x="1024" y="847" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="18" font-weight="400" fill="#172B3A">方剂、药材、剂量出处</text>
+<rect x="1249" y="680" width="226" height="230" rx="14" fill="#F5FBF6" stroke="#378063" stroke-width="1.7"/>
+<text x="1271" y="701" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="24" font-weight="700" fill="#378063">配伍与风险</text>
+<text x="1271" y="748" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="15" font-weight="400" fill="#172B3A">check_herb_compatibility</text>
+<text x="1271" y="781" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="15" font-weight="400" fill="#172B3A">check_user_risks</text>
+<text x="1271" y="814" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="15" font-weight="400" fill="#172B3A">十八反十九畏</text>
+<text x="1271" y="847" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="15" font-weight="400" fill="#172B3A">过敏与已收录人群风险</text>
+<rect x="755" y="965" width="720" height="210" rx="14" fill="#F4FAF5" stroke="#378063" stroke-width="1.7"/>
+<text x="777" y="986" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="28" font-weight="700" fill="#378063">fixed · 固定工作流</text>
+<rect x="779" y="1035" width="208" height="48" rx="9" fill="#FFFFFF" stroke="#B9D3C3" stroke-width="1.7"/>
+<text x="883" y="1045" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#378063">按需古籍检索</text>
+<rect x="1011" y="1035" width="208" height="48" rx="9" fill="#FFFFFF" stroke="#B9D3C3" stroke-width="1.7"/>
+<text x="1115" y="1045" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#378063">结构化辨证</text>
+<rect x="1243" y="1035" width="208" height="48" rx="9" fill="#FFFFFF" stroke="#B9D3C3" stroke-width="1.7"/>
+<text x="1347" y="1045" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#378063">调理方案</text>
+<polyline points="987,1059 1011,1059" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1011.00,1059.00 999.00,1054.00 999.00,1064.00" fill="#378063"/>
+<polyline points="1219,1059 1243,1059" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1243.00,1059.00 1231.00,1054.00 1231.00,1064.00" fill="#378063"/>
+<text x="779" y="1103" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#566773">检索不足可重写查询，检索最多 3 次</text>
+<text x="779" y="1137" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#566773">结果进入规则校验；未通过可有限修正</text>
+<text x="1115" y="1233" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#566773">追问在当轮暂停；补充后重新核对对象与安全资料</text>
+<text x="1750" y="374" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="25" font-weight="700" fill="#7955B2">multi · 依证据顺序执行</text>
+<rect x="1570" y="440" width="360" height="125" rx="14" fill="#FBF8FF" stroke="#7955B2" stroke-width="1.7"/>
+<circle cx="1607.0" cy="478.0" r="19.0" fill="#7955B2"/>
+<text x="1607.0" y="464.0" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">辨</text>
+<text x="1640" y="461" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#7955B2">辨证 Agent</text>
+<text x="1592" y="508" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">症状依据、证候假设与缺项</text>
+<text x="1592" y="538" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">画像读取 + 古籍检索</text>
+<rect x="1570" y="600" width="360" height="125" rx="14" fill="#FBF8FF" stroke="#7955B2" stroke-width="1.7"/>
+<circle cx="1607.0" cy="638.0" r="19.0" fill="#7955B2"/>
+<text x="1607.0" y="624.0" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">方</text>
+<text x="1640" y="621" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#7955B2">方剂 Agent</text>
+<text x="1592" y="668" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">比较实际方剂条目与组成</text>
+<text x="1592" y="698" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">方剂 / 药材 / 剂量 / 配伍</text>
+<rect x="1570" y="760" width="360" height="125" rx="14" fill="#FBF8FF" stroke="#7955B2" stroke-width="1.7"/>
+<circle cx="1607.0" cy="798.0" r="19.0" fill="#7955B2"/>
+<text x="1607.0" y="784.0" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">药</text>
+<text x="1640" y="781" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#7955B2">本草 Agent</text>
+<text x="1592" y="828" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">核对药材、剂量与个人风险</text>
+<text x="1592" y="858" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">保留证据不足与安全警告</text>
+<rect x="1570" y="920" width="360" height="125" rx="14" fill="#FBF8FF" stroke="#7955B2" stroke-width="1.7"/>
+<text x="1592" y="941" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="24" font-weight="700" fill="#7955B2">汇总 + 独立模型审查</text>
+<text x="1592" y="988" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">综合三阶段结构化产物</text>
+<text x="1592" y="1018" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">核对候选与证据一致性</text>
+<text x="1750" y="1070" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="700" fill="#7955B2">每个专家：模型 → 工具 → 模型</text>
+<text x="1750" y="1107" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="18" font-weight="400" fill="#566773">受限轮数 · 严格 Schema · 可追问暂停</text>
+<text x="1720" y="1171" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="19" font-weight="400" fill="#378063">固定模式直接进入右侧规则校验</text>
+<rect x="2025" y="350" width="430" height="205" rx="14" fill="#F6F9FF" stroke="#3974B7" stroke-width="1.7"/>
+<text x="2047" y="371" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#3974B7">确定性校验与安全门禁</text>
+<text x="2047" y="418" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#172B3A">药名 / 配伍 / 过敏 / 剂量出处</text>
+<text x="2047" y="450" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#172B3A">候选指纹、证据与画像版本</text>
+<text x="2047" y="482" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#172B3A">未通过：有限修正或受限答复</text>
+<text x="2047" y="514" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#172B3A">安全修正最多 2 次</text>
+<text x="2240" y="579" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="19" font-weight="400" fill="#378063">通过 / 修正耗尽后按权限收束</text>
+<rect x="2025" y="630" width="430" height="170" rx="14" fill="#F6F9FF" stroke="#3974B7" stroke-width="1.7"/>
+<text x="2047" y="651" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#3974B7">最终检查与原子提交</text>
+<text x="2047" y="698" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">最终正文、对象与版本一致性</text>
+<text x="2047" y="729" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">答复 + 状态 + 病程 + 最终事件</text>
+<text x="2047" y="760" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">追问与受限答复也经最终出口</text>
+<text x="2240" y="827" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="700" fill="#378063">提交成功后发布 answer.final</text>
+<rect x="2025" y="875" width="430" height="165" rx="14" fill="#F6F9FF" stroke="#3974B7" stroke-width="1.7"/>
+<text x="2047" y="896" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#3974B7">返回答复与前端展示</text>
+<text x="2047" y="943" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">SSE 阶段 / Agent 事件 / 最终正文</text>
+<text x="2047" y="974" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">辨证、方剂、本草摘要与出处</text>
+<text x="2047" y="1005" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">处方参考按校验结果限制展示</text>
+<rect x="2025" y="1090" width="430" height="145" rx="14" fill="#F6F9FF" stroke="#3974B7" stroke-width="1.7"/>
+<text x="2047" y="1111" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#3974B7">运行记录与历史恢复</text>
+<text x="2047" y="1158" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">runs / candidates / run_events</text>
+<text x="2047" y="1190" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">trace · 阶段耗时 · 回放与恢复</text>
+<text x="2155" y="317" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="18" font-weight="400" fill="#3974B7">知识分支 → 最终出口</text>
+<text x="1975" y="681" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="17" font-weight="400" fill="#AC821D">修正</text>
+<text x="1080" y="1277" dominant-baseline="text-before-edge" text-anchor="middle" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="700" fill="#3974B7">同会话病程、待答项与本人已确认画像 → 下一轮上下文</text>
+<rect x="40" y="1320" width="1030" height="232" rx="14" fill="#F5FAF6" stroke="#BBD6C5" stroke-width="1.7"/>
+<text x="64" y="1340" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#378063">知识与检索底座</text>
+<text x="64" y="1388" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="23" font-weight="400" fill="#172B3A">BM25 / 可选 Chroma 向量 → RRF → CrossEncoder → 门槛 → MMR</text>
+<text x="64" y="1428" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#566773">相关性门槛 ≥ 0.7 · 最多取用 4 个片段 · 书名 / 章节 / 原文来源</text>
+<text x="64" y="1469" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#172B3A">六部古籍：伤寒论、金匮要略、素问、温病条辨、神农本草经、脉经</text>
+<text x="64" y="1509" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#566773">数据管线：清理 → 按古籍结构切片 → 去重入库 → 可选向量索引</text>
+<rect x="1090" y="1320" width="590" height="232" rx="14" fill="#FAF8FD" stroke="#D2C4E6" stroke-width="1.7"/>
+<text x="1114" y="1340" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#7955B2">模型与执行约束</text>
+<text x="1114" y="1388" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="24" font-weight="400" fill="#172B3A">OpenAI 兼容模型 / Mock</text>
+<text x="1114" y="1428" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#172B3A">按角色配置 · 原生 / JSON 工具协议</text>
+<text x="1114" y="1469" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#566773">每次调用前保护上下文与整轮预算</text>
+<text x="1114" y="1509" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#566773">取消 / 失败：不提交成功答复与新事实</text>
+<rect x="1700" y="1320" width="780" height="232" rx="14" fill="#F5F8FD" stroke="#BFD0E5" stroke-width="1.7"/>
+<text x="1724" y="1340" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="27" font-weight="700" fill="#3974B7">持久化与访问边界</text>
+<text x="1724" y="1388" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#172B3A">qiwen.sqlite3：账号、消息、画像、知识、运行与事件</text>
+<text x="1724" y="1428" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#172B3A">checkpoints.sqlite3：LangGraph 检查点</text>
+<text x="1724" y="1469" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="22" font-weight="400" fill="#566773">附件 / 检索索引 / 模型缓存 · Docker 数据卷</text>
+<text x="1724" y="1509" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="21" font-weight="400" fill="#566773">可选只读 MCP：知识查询 + 本人画像权限与访问审计</text>
+<polyline points="55,1601 105,1601" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="105.00,1601.00 93.00,1596.00 93.00,1606.00" fill="#378063"/>
+<text x="119" y="1587" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#566773">主流程</text>
+<polyline points="255,1601 305,1601" fill="none" stroke="#378063" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polygon points="305.00,1601.00 293.00,1596.00 293.00,1606.00" fill="#378063"/>
+<text x="319" y="1587" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#566773">只读工具调用</text>
+<polyline points="555,1601 605,1601" fill="none" stroke="#AC821D" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polygon points="605.00,1601.00 593.00,1596.00 593.00,1606.00" fill="#AC821D"/>
+<text x="619" y="1587" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#566773">有限修正</text>
+<polyline points="820,1601 870,1601" fill="none" stroke="#3974B7" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<polygon points="870.00,1601.00 858.00,1596.00 858.00,1606.00" fill="#3974B7"/>
+<text x="884" y="1587" dominant-baseline="text-before-edge" text-anchor="start" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#566773">状态回读</text>
+<text x="2465" y="1587" dominant-baseline="text-before-edge" text-anchor="end" font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="20" font-weight="400" fill="#566773">依据当前工作区实现 · 2026-11-10 · 学习与研究用途</text>
+</svg>

@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "data_policy": "isolated_synthetic_only",
+  "stage": "formula",
+  "protocol": "native",
+  "state": {
+    "user_id": "synthetic-user",
+    "thread_id": "synthetic-thread",
+    "run_id": "synthetic-run",
+    "identity_mode": "clinical",
+    "episode_id": "synthetic-episode",
+    "safety_state": {
+      "subject": "self",
+      "subject_confirmed": true,
+      "subject_epoch": 1
+    },
+    "symptom_facts": [
+      {
+        "id": "synthetic-fact",
+        "subject": "self",
+        "assertion": "present",
+        "time_scope": "current",
+        "symptom": "合成症状",
+        "source": {
+          "kind": "message",
+          "thread_id": "synthetic-thread",
+          "quote": "合成主诉"
+        }
+      }
+    ]
+  },
+  "id": "missing_evidence",
+  "model_steps": [
+    {
+      "message": {
+        "content": "{\"status\":\"completed\",\"information_gap\":\"evidence\",\"plan\":null,\"comparison\":\"合成资料未取得可支持候选的来源。\"}"
+      }
+    }
+  ],
+  "expected": {
+    "stop_code": "completed",
+    "acceptance": "insufficient_evidence",
+    "model_requests": 1,
+    "tool_calls": 0
+  }
+}

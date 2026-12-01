@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "data_policy": "isolated_synthetic_only",
+  "stage": "bianzheng",
+  "protocol": "native",
+  "state": {
+    "user_id": "synthetic-user",
+    "thread_id": "synthetic-thread",
+    "run_id": "synthetic-run",
+    "identity_mode": "clinical",
+    "episode_id": "synthetic-episode",
+    "safety_state": {
+      "subject": "self",
+      "subject_confirmed": true,
+      "subject_epoch": 1
+    },
+    "symptom_facts": [
+      {
+        "id": "synthetic-fact",
+        "subject": "self",
+        "assertion": "absent",
+        "time_scope": "current",
+        "symptom": "合成症状",
+        "source": {
+          "kind": "message",
+          "thread_id": "synthetic-thread",
+          "quote": "合成主诉"
+        }
+      }
+    ]
+  },
+  "id": "denied_support",
+  "model_steps": [
+    {
+      "message": {
+        "content": "{\"status\":\"completed\",\"information_gap\":\"none\",\"conclusion\":\"合成病例的初步方向来自本轮肯定事实，鉴别条件单独保留。\",\"clinical_basis\":[\"仅依据合成肯定事实解释。\"],\"supporting_fact_ids\":[\"synthetic-fact\"]}"
+      }
+    }
+  ],
+  "expected": {
+    "stop_code": "stage_rejected",
+    "acceptance": "rejected",
+    "model_requests": 1,
+    "tool_calls": 0
+  }
+}
