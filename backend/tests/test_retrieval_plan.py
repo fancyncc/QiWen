@@ -139,13 +139,22 @@ def test_deployment_summary_keeps_all_fixed_attempts_and_rerank_diagnostics():
     assert "private synthetic context" not in str(result)
 
 
-def test_rewrites_share_one_deadline(passages, monkeypatch):
+def test_rewrites_share_one_deadline(monkeypatch):
+    from types import SimpleNamespace
+    from app import blocking, retrieval_budget
     monkeypatch.setenv("QIWEN_RAG_TOTAL_TIMEOUT", ".08")
-    original = retrieval.retrieve_candidates
-    def slow(*args):
-        time.sleep(.045)
-        return original(*args)
-    monkeypatch.setattr(retrieval, "retrieve_candidates", slow)
+    clock = SimpleNamespace(now=time.monotonic())
+    virtual_time = SimpleNamespace(monotonic=lambda: clock.now, time=time.time)
+    for module in (classics, blocking, retrieval_budget):
+        monkeypatch.setattr(module, "time", virtual_time)
+    async def elapsed_attempt(*_):
+        clock.now += .045
+        blocking.check_cancelled()
+        return [], {"warning": "", "outcome": "no_match", "selected": [],
+                    "rerank": {"status": "no_candidates"}, "mmr": {"status": "not_needed"}}
+    # Exercise the real invocation deadline and cancellation fence without
+    # making an 80ms budget depend on filesystem or scheduler performance.
+    monkeypatch.setattr(classics, "_retrieve_classics", elapsed_attempt)
     async def run():
         context = model.InvocationContext()
         token = model.invocation.set(context)
@@ -210,6 +219,19 @@ def test_no_rewrite_for_identical_or_failed_query():
     assert workflow.retrieval_route(state) == "ready"
     state["retrieval_trace"] = {"outcome": "model_unavailable", "retryable": False}
     state["symptoms"] = ["头痛"]
+    assert workflow.retrieval_route(state) == "ready"
+
+
+def test_known_findings_allow_one_distinct_narrowing_then_stop():
+    state = {"symptoms": ["咳嗽", "疲劳"], "search_attempts": 1, "retrieval_score": 0,
+             "retrieval_trace": {"outcome": "no_match", "retryable": True}}
+    state["search_plan"] = search_plan(state)
+    narrower = workflow.next_search_plan(state)
+    assert narrower["keyword_query"] == "咳嗽 疲劳"
+    assert set(narrower["lexical_terms"]) <= set(state["symptoms"])
+    assert workflow.retrieval_route(state) == "rewrite"
+    state.update(search_attempts=2, search_plan=narrower)
+    assert workflow.next_search_plan(state) is None
     assert workflow.retrieval_route(state) == "ready"
 
 

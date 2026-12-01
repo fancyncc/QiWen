@@ -60,6 +60,11 @@ def fixed_sections(state: dict, *, legacy: bool = False) -> tuple[list[dict], st
     ]
     if not legacy and not safe_guidance(state.get("non_drug_advice", [])):
         sections = [item for item in sections if item["id"] != "non_drug"]
+    if not legacy:
+        from .workflow_retrieval import disclosure
+        notice = disclosure(state)
+        if notice:
+            sections.insert(-1, {"id": "retrieval", "title": "古籍检索说明", "content": notice})
     return sections, diagnosis if diagnosis != summary else ""
 
 

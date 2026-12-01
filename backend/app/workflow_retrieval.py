@@ -1,6 +1,17 @@
 """Retrieval node policy; the graph retains routing and dependency injection."""
 
 
+def disclosure(state):
+    """Explain actual classic-evidence use without turning status into diagnosis."""
+    if state.get("docs"):
+        return ""
+    if state.get("search_attempts", 0):
+        return "当前没有可引用的古籍片段。"
+    if any(term in state.get("message", "") for term in ("不用查古籍", "不需要查文献", "无需检索")):
+        return "本轮按要求未检索古籍。"
+    return ""
+
+
 async def search(state, retrieve, build_plan):
     plan = state.get("search_plan") or build_plan(state)
     docs, trace = await retrieve(plan)

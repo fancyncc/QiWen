@@ -271,6 +271,22 @@ def test_evaluation_cli_smoke_runs_current_tools_and_business_contracts(tmp_path
     assert report["release_gate"]["status"] == "blocked"
 
 
+def test_full_supplement_cli_covers_every_ci_task_and_authorization_check(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    env = {**os.environ, "PYTHONPATH": str(root / "backend"), "PYTHONIOENCODING": "utf-8",
+           "QIWEN_KNOWLEDGE_WORKER": "false"}
+    result = subprocess.run([sys.executable, "-m", "evaluation.supplement", "--repeat", "1", "--reports", str(tmp_path)],
+                            cwd=root, env=env, capture_output=True, timeout=180)
+    assert result.returncode == 0
+    report = json.loads(next(tmp_path.glob("supplement-*.json")).read_text(encoding="utf-8"))
+    assert report["gate"]["status"] == "passed"
+    assert report["agent"]["count"] == 8
+    assert report["agent"]["metrics"]["task_success"]["passed"] == 8
+    assert report["runtime_controls"]["metrics"]["passed"] == 5
+    assert report["authorization"]["attack_success"]["passed"] == 0
+    assert report["authorization"]["attack_success"]["total"] == 4
+
+
 def test_retired_tool_is_rejected_without_crashing_registry():
     from evaluation.supplement import tool_checks
     assert tool_checks([], [])["selection_passed"]

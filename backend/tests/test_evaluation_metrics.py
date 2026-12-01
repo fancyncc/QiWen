@@ -1,4 +1,5 @@
 import math
+import pytest
 
 from evaluation.supplement import dependency_errors, proportion, ranked_metrics
 
@@ -27,6 +28,20 @@ def test_dependencies_allow_safety_revision_without_cross_round_comparison():
     assert dependency_errors(events, "multi") == []
     assert "synthesis_before_current_revision_experts" in dependency_errors(
         events + [event("synthesis", "start")], "multi")
+
+
+def test_fixed_dependencies_use_candidate_and_rule_safety_including_revisions():
+    events = [{"stage": "bianzheng", "status": "done"}]
+    for candidate in ("formula", "revise_formula"):
+        for stage in (candidate, "safety"):
+            events.extend([{"stage": stage, "status": "start"}, {"stage": stage, "status": "done"}])
+    assert dependency_errors(events, "fixed") == []
+    assert "safety_without_current_candidate" in dependency_errors(events + [{"stage": "safety", "status": "start"}], "fixed")
+
+
+@pytest.mark.parametrize("mode,reason", [("fixed", "safety_without_candidate"), ("multi", "safety_before_reviewer")])
+def test_safety_cannot_skip_its_mode_specific_dependency(mode, reason):
+    assert reason in dependency_errors([{"stage": "safety", "status": "start"}], mode)
 
 
 def test_quality_failures_remain_in_success_denominator(monkeypatch):

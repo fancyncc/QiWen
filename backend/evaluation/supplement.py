@@ -74,8 +74,17 @@ def dependency_errors(events: list[dict], mode: str) -> list[str]:
             done[stage] = i
         if event.get("status") != "start":
             continue
-        prerequisites = {"formula": ["bianzheng"], "herb": ["formula"],
-                         "safety": ["reviewer"]}.get(stage, [])
+        prerequisites = {"formula": ["bianzheng"], "revise_formula": ["bianzheng"], "herb": ["formula"],
+                         "safety": ["reviewer"] if mode == "multi" else []}.get(stage, [])
+        # Fixed mode performs deterministic review in its safety node; it has
+        # no separate reviewer stage. Both candidate creation and revisions
+        # must nevertheless complete before safety can examine that version.
+        if stage == "safety" and mode == "fixed":
+            candidate = max(done.get("formula", -1), done.get("revise_formula", -1))
+            if candidate < 0:
+                errors.append("safety_without_candidate")
+            elif candidate <= done.get("safety", -1):
+                errors.append("safety_without_current_candidate")
         if stage == "reviewer":
             prerequisites = ["synthesis"] if mode == "multi" else []
             if mode == "fixed" and not ({"formula", "revise_formula"} & done.keys()):
@@ -128,7 +137,7 @@ def run_tasks(client, repeat: int, limit: int | None) -> dict:
     cases = load_jsonl("agent_tasks.jsonl", limit)
     details = []
     async def empty(_plan):
-        return [], {"warning": ""}
+        return [], {"warning": "", "outcome": "no_match", "retryable": True}
     for case in cases:
         for repetition in range(1, repeat + 1):
             record = {"id": case["id"], "scenario": case["scenario"], "repeat": repetition,

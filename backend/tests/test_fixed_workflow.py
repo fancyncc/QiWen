@@ -29,7 +29,9 @@ def test_fixed_plan_is_rule_checked_and_structured_sections_survive_history(monk
         assert "reviewer" not in stages and "formula" in stages and "safety" in stages
         assert data["flow"]["mode"] == "fixed"
         assert next(step for step in data["flow"]["steps"] if step["stage"] == "search")["status"] == "skipped"
-        assert [section["id"] for section in data["flow"]["sections"]] == ["diagnosis", "medication", "non_drug", "medical_guidance", "disclaimer"]
+        assert [section["id"] for section in data["flow"]["sections"]] == ["diagnosis", "medication", "non_drug", "medical_guidance", "retrieval", "disclaimer"]
+        assert next(section for section in data["flow"]["sections"] if section["id"] == "retrieval")["content"] == "本轮按要求未检索古籍。"
+        assert "本轮按要求未检索古籍。" in data["response"]
         assert "测试日常建议" in data["response"] and "测试面诊指引" in data["response"]
         history = client.get(f'/api/threads/{data["thread_id"]}/messages', headers=h).json()
         assert history[-1]["trace"]["presentation"] == data["flow"]
@@ -84,6 +86,23 @@ def test_legacy_summary_keeps_initial_direction_and_details_remain_available():
     sections, details = fixed_sections({"response": "## 辨证思路\n已报告的症状。\n\n旧记录的初步辨证方向。\n\n更详细的分析。\n## 安全校验\n内部校验记录。"}, legacy=True)
     assert "初步辨证方向" in sections[0]["content"]
     assert "更详细的分析" in details and "内部校验记录" not in details
+
+
+@pytest.mark.parametrize("state,expected", [
+    ({"search_attempts": 1}, "当前没有可引用的古籍片段。"),
+    ({"message": "不用查古籍", "search_attempts": 0}, "本轮按要求未检索古籍。"),
+    ({"message": "不用查古籍", "search_attempts": 1}, "当前没有可引用的古籍片段。"),
+    ({"message": "无需检索", "docs": [{"id": "actual-evidence"}], "search_attempts": 1}, ""),
+    ({"search_attempts": 0}, ""),
+])
+def test_retrieval_disclosure_tracks_evidence_and_actual_attempts(state, expected):
+    from app.workflow_retrieval import disclosure
+    assert disclosure(state) == expected
+
+
+def test_legacy_sections_do_not_invent_retrieval_status():
+    sections, _ = fixed_sections({"response": "## 辨证思路\n历史分析。", "search_attempts": 1}, legacy=True)
+    assert "retrieval" not in {section["id"] for section in sections}
 
 
 @pytest.mark.parametrize("status", ["need_user_input", "completed"])
