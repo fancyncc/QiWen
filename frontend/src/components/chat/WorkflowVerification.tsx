@@ -1,3 +1,4 @@
+import { isSequentialWorkflow } from "@/lib/workflow-architecture";
 import type { WorkflowPresentation, WorkflowProgress } from "@/lib/types";
 
 export function WorkflowVerification({ flow, progress, streaming }: { flow?: WorkflowPresentation; progress?: WorkflowProgress; streaming?: boolean }) {
@@ -8,7 +9,7 @@ export function WorkflowVerification({ flow, progress, streaming }: { flow?: Wor
       {!!progress.repair_rounds && ` · 正在按审核意见进行第 ${progress.repair_rounds} 轮修订`}
     </p>;
   }
-  if (flow?.architecture_version !== "workflow_sequential_agents_v1" || !flow.verification) return null;
+  if (!isSequentialWorkflow(flow?.architecture_version) || !flow?.verification) return null;
   const review = flow.verification;
   const label = review.status === "awaiting_input" ? "等待补充资料"
     : review.status === "blocked" ? "本轮未通过完整验收"

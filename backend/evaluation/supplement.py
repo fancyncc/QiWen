@@ -67,7 +67,7 @@ def supplement_rag(source: dict) -> dict:
 
 def dependency_errors(events: list[dict], mode: str) -> list[str]:
     """Check necessary edges only, allowing revisions and alternate paths."""
-    if any(e.get("stage") == "orchestrator" for e in events):
+    if any(e.get("stage") in {"workflow_start", "orchestrator"} for e in events):
         from app.consultation.contracts import ORDER
         completed, errors, previous = {}, [], None
         for index, event in enumerate(events):

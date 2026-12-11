@@ -1083,8 +1083,8 @@
           "type": "array"
         },
         "workflow_definition_id": {
-          "const": "qiwen_sequential_consultation_v1",
-          "default": "qiwen_sequential_consultation_v1",
+          "const": "qiwen_sequential_consultation_v2",
+          "default": "qiwen_sequential_consultation_v2",
           "title": "Workflow Definition Id",
           "type": "string"
         }
@@ -2854,143 +2854,6 @@
       "title": "LiteratureDoseRange",
       "type": "object"
     },
-    "OrchestratorDecision": {
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "enum": [
-            "dispatch_current",
-            "advance",
-            "pause",
-            "retry_current",
-            "apply_review_repair",
-            "finalize"
-          ],
-          "title": "Action",
-          "type": "string"
-        },
-        "current_stage": {
-          "enum": [
-            "bianzheng",
-            "formula",
-            "herb",
-            "reviewer"
-          ],
-          "title": "Current Stage",
-          "type": "string"
-        },
-        "evidence_ids": {
-          "items": {
-            "maxLength": 200,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 60,
-          "title": "Evidence Ids",
-          "type": "array"
-        },
-        "goal_text": {
-          "anyOf": [
-            {
-              "maxLength": 1000,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Goal Text"
-        },
-        "input_artifact_ids": {
-          "items": {
-            "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 20,
-          "title": "Input Artifact Ids",
-          "type": "array"
-        },
-        "issue_ids": {
-          "items": {
-            "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 30,
-          "title": "Issue Ids",
-          "type": "array"
-        },
-        "purpose": {
-          "anyOf": [
-            {
-              "enum": [
-                "initial",
-                "evidence_recovery",
-                "resolve_conflict",
-                "repair"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Purpose"
-        },
-        "question_ids": {
-          "items": {
-            "maxLength": 64,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 3,
-          "title": "Question Ids",
-          "type": "array"
-        },
-        "reason_code": {
-          "enum": [
-            "initial_analysis",
-            "upstream_ready",
-            "evidence_gap",
-            "expert_conflict",
-            "review_repair",
-            "patient_gap",
-            "goal_satisfied",
-            "limited_evidence"
-          ],
-          "title": "Reason Code",
-          "type": "string"
-        },
-        "repair_ticket_id": {
-          "anyOf": [
-            {
-              "maxLength": 64,
-              "minLength": 1,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Repair Ticket Id"
-        }
-      },
-      "required": [
-        "current_stage",
-        "action",
-        "purpose",
-        "goal_text",
-        "input_artifact_ids",
-        "evidence_ids",
-        "issue_ids",
-        "question_ids",
-        "repair_ticket_id",
-        "reason_code"
-      ],
-      "title": "OrchestratorDecision",
-      "type": "object"
-    },
     "PendingQuestion": {
       "additionalProperties": false,
       "properties": {
@@ -4321,8 +4184,8 @@
       "additionalProperties": false,
       "properties": {
         "architecture_version": {
-          "const": "workflow_sequential_agents_v1",
-          "default": "workflow_sequential_agents_v1",
+          "const": "workflow_sequential_agents_v2",
+          "default": "workflow_sequential_agents_v2",
           "title": "Architecture Version",
           "type": "string"
         },
@@ -4494,8 +4357,8 @@
       "additionalProperties": false,
       "properties": {
         "architecture_version": {
-          "const": "workflow_sequential_agents_v1",
-          "default": "workflow_sequential_agents_v1",
+          "const": "workflow_sequential_agents_v2",
+          "default": "workflow_sequential_agents_v2",
           "title": "Architecture Version",
           "type": "string"
         },
@@ -5309,8 +5172,8 @@
           "type": "string"
         },
         "workflow_definition_id": {
-          "const": "qiwen_sequential_consultation_v1",
-          "default": "qiwen_sequential_consultation_v1",
+          "const": "qiwen_sequential_consultation_v2",
+          "default": "qiwen_sequential_consultation_v2",
           "title": "Workflow Definition Id",
           "type": "string"
         }
@@ -5319,6 +5182,137 @@
         "scope_sha256"
       ],
       "title": "WorkflowCursor",
+      "type": "object"
+    },
+    "WorkflowDispatchRecord": {
+      "additionalProperties": false,
+      "description": "A program-generated audit record, never an LLM output schema.",
+      "properties": {
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "current_stage": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb",
+            "reviewer"
+          ],
+          "title": "Current Stage",
+          "type": "string"
+        },
+        "decision_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Decision Id",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 60,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "goal_text": {
+          "maxLength": 1000,
+          "title": "Goal Text",
+          "type": "string"
+        },
+        "input_artifact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Input Artifact Ids",
+          "type": "array"
+        },
+        "issue_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Issue Ids",
+          "type": "array"
+        },
+        "origin": {
+          "const": "workflow",
+          "default": "workflow",
+          "title": "Origin",
+          "type": "string"
+        },
+        "purpose": {
+          "enum": [
+            "initial",
+            "repair"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
+        "reason_code": {
+          "enum": [
+            "initial_analysis",
+            "upstream_ready",
+            "review_repair"
+          ],
+          "title": "Reason Code",
+          "type": "string"
+        },
+        "repair_ticket_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Repair Ticket Id"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "stage_index": {
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Stage Index",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "decision_id",
+        "run_id",
+        "current_stage",
+        "stage_index",
+        "purpose",
+        "goal_text",
+        "input_artifact_ids",
+        "evidence_ids",
+        "issue_ids",
+        "repair_ticket_id",
+        "reason_code",
+        "scope_sha256",
+        "created_at"
+      ],
+      "title": "WorkflowDispatchRecord",
       "type": "object"
     }
   },
@@ -5414,9 +5408,6 @@
     "LiteratureDoseRange": {
       "$ref": "#/$defs/LiteratureDoseRange"
     },
-    "OrchestratorDecision": {
-      "$ref": "#/$defs/OrchestratorDecision"
-    },
     "PendingQuestion": {
       "$ref": "#/$defs/PendingQuestion"
     },
@@ -5485,6 +5476,9 @@
     },
     "WorkflowCursor": {
       "$ref": "#/$defs/WorkflowCursor"
+    },
+    "WorkflowDispatchRecord": {
+      "$ref": "#/$defs/WorkflowDispatchRecord"
     }
   },
   "review_tools": {
@@ -5501,5 +5495,5 @@
       "$ref": "#/$defs/VerifyCitationsArgs"
     }
   },
-  "title": "QiWen sequential workflow v1"
+  "title": "QiWen sequential workflow v2"
 }

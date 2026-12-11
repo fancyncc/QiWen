@@ -58,8 +58,8 @@ async def run(stage, state):
                      "不相关的方剂或本草项明确不适用，不编造条目。必须真实完成当前专业阶段。"
                      "知识内容不含剂量或服药方法。辨证阶段conclusion直接解释问题，syndrome和treatment_principle留空。"
                      "方剂阶段plan必须为null，本草approved仅表示知识核对无异议。",
-            "query": question, "orchestrator_task": state["orchestrator_task"], "prior_artifacts": prior,
-            "review_requirements": state.get("orchestration", {}).get("repair_ticket")}
+            "query": question, "stage_task": state["stage_task"], "prior_artifacts": prior,
+            "review_requirements": state.get("workflow_state", {}).get("repair_ticket")}
     model.observe_input("knowledge_context", {"text": json.dumps(task, ensure_ascii=False)})
     result = await run_agent_graph(name={"bianzheng": "辨证 Agent", "formula": "方剂 Agent", "herb": "本草 Agent"}[stage],
         role=stage, task=json.dumps(task, ensure_ascii=False), state=state, tools=tools, output_schema=schema,

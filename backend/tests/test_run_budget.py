@@ -320,6 +320,6 @@ def test_evaluation_manifest_tracks_harness_configuration_without_credentials(mo
     monkeypatch.setenv("QIWEN_MODEL_API_KEY", "synthetic-private-marker")
     report = manifest("mock_contract")
     assert report["public_settings"]["QIWEN_RUN_MAX_MODEL_REQUESTS"] == "7"
-    assert report["behavior_version"] == "sequential-workflow-v9-independent-review-permit"
-    assert "orchestrator" in report["roles"] and "synthesis" not in report["roles"]
+    assert report["behavior_version"] == "sequential-workflow-v10-code-owned-dispatch"
+    assert "orchestrator" not in report["roles"] and "synthesis" not in report["roles"]
     assert "synthetic-private-marker" not in json.dumps(report)

@@ -167,7 +167,7 @@ def register_evidence(state, role, observations):
             seen[record.evidence_id] = record
             observation_evidence_ids.append(record.evidence_id)
         if context:
-            task_id = state.get("orchestrator_task", {}).get("task_id")
+            task_id = state.get("stage_task", {}).get("task_id")
             review_id = state.get("review_attempt_id")
             if task_id or review_id:
                 from .contracts import ToolObservation

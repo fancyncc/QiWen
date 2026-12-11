@@ -39,7 +39,7 @@ export interface MessageItem {
 }
 
 export interface WorkflowPresentation {
-  architecture_version?: "workflow_sequential_agents_v1";
+  architecture_version?: "workflow_sequential_agents_v1" | "workflow_sequential_agents_v2";
   verification?: PublicVerification;
   mode: "fixed" | "multi";
   intent: string;

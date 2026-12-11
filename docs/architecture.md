@@ -1,6 +1,6 @@
 # 岐问架构
 
-生产入口已统一为 Workflow 下由 Orchestrator 顺序调度的辨证→方剂→本草→审核主链。实际流程见 [Agent 文档](agent.md)，逐字段约束见 [导出 Schema](unified_workflow_contracts.schema.json)，设计依据见 [架构方案](unified_workflow_design.md)。
+生产入口已统一为 Workflow 代码直接顺序调度的辨证→方剂→本草→审核主链。实际流程见 [Agent 文档](agent.md)，逐字段约束见 [导出 Schema](unified_workflow_contracts.schema.json)，设计依据见 [架构方案](unified_workflow_design.md)。
 
 上下文由 `context.py` 的 ContextBundle 用于统一主链；`context_budget.py` 在实际模型请求前保护预算。`thread_safety_state` 与 `consultation_episodes` 只保存同会话问诊事实、待答项与病程摘要；`knowledge_topics` 承接同会话公开知识话题。跨会话只使用手填及明确确认的用户画像。旧摘要、向量、词索引与控制表兼容保留，退出生成和召回。`checkpoint_retention.py` 保留最近恢复点及有限排障运行。详见 [context_memory_plan.md](context_memory_plan.md)。
 

@@ -15,7 +15,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = ("mock_contract", "live_core", "live_full")
-BEHAVIOR_VERSION = "sequential-workflow-v9-independent-review-permit"
+BEHAVIOR_VERSION = "sequential-workflow-v10-code-owned-dispatch"
 
 
 def digest(value: bytes) -> str:
@@ -48,7 +48,7 @@ def manifest(profile: str) -> dict:
     except (OSError, subprocess.CalledProcessError):
         head, dirty = "unknown", None
     roles = ("inquiry", "knowledge", "safety_preflight", "profile_extraction", "query_rewrite",
-             "orchestrator", "bianzheng", "formula", "herb", "reviewer")
+             "bianzheng", "formula", "herb", "reviewer")
     public = (*public, "QIWEN_RAG_RECALL_K", "QIWEN_RAG_CANDIDATES", "QIWEN_CROSS_ENCODER_MAX_LENGTH",
               "QIWEN_RAG_TOTAL_TIMEOUT", "QIWEN_RAG_WARMUP",
               "QIWEN_CROSS_ENCODER_BATCH_SIZE", "QIWEN_LOCAL_MODEL_THREADS", "QIWEN_RAG_MMR_EMBEDDING_BACKEND",
@@ -139,7 +139,7 @@ def dependencies(profile: str, *, judge_required: bool = False) -> dict:
         return {"status": "blocked", "checks": {"configuration": {"status": "not_configured", "missing": missing}}}
     checks, probes = {}, {}
     for role in ("inquiry", "knowledge", "safety_preflight", "profile_extraction", "query_rewrite",
-                 "orchestrator", "bianzheng", "formula", "herb", "reviewer"):
+                 "bianzheng", "formula", "herb", "reviewer"):
         role_name = os.getenv("QIWEN_MODEL_" + role.upper(), "").strip() or name
         if role_name not in probes:
             probes[role_name] = probe_model(base, key, role_name)

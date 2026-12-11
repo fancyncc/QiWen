@@ -9,7 +9,7 @@ from .stage_acceptance import STAGES, STATUSES, REASONS
 
 
 NODES = STAGES | {"prepare", "document_parse", "profile_load", "subject_resolve", "episode_resolve",
-    "orchestrator", "orchestrator_start", "execute_stage", "auxiliary",
+    "workflow_start", "orchestrator", "orchestrator_start", "execute_stage", "auxiliary",
     "pre_safety", "inquiry", "main_route", "rag_decision", "search", "evaluate_retrieval", "rewrite_query",
     "evidence_ready", "revise_formula", "synthesis", "context_budget", "episode_write", "knowledge_search", "knowledge_answer"}
 TOOLS = {"get_patient_profile", "search_classics", "search_formulas", "lookup_herb", "get_dosage_evidence",

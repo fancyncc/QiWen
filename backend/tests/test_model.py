@@ -21,17 +21,6 @@ def output(content="ok", usage=None):
     return httpx.Response(200, json={"choices": [{"message": {"content": content}}], "usage": usage})
 
 
-def orchestrator_decision(payload):
-    data = json.loads(payload["messages"][-1]["content"])
-    ticket = data.get("repair_requirements")
-    return {"current_stage": data["current_stage"], "action": "dispatch_current",
-            "purpose": "repair" if ticket else "initial", "goal_text": "合成测试：执行当前顺序阶段。",
-            "input_artifact_ids": data["allowed_artifact_ids"], "evidence_ids": [],
-            "issue_ids": ticket["issue_ids"] if ticket else [], "question_ids": [],
-            "repair_ticket_id": ticket["repair_ticket_id"] if ticket else None,
-            "reason_code": "review_repair" if ticket else "upstream_ready"}
-
-
 def test_retired_memory_role_cannot_override_mock_mode(monkeypatch):
     monkeypatch.setattr(model, "MODEL_MODE", "mock")
     monkeypatch.setenv("QIWEN_MEMORY_RERANK_MODE", "llm")

@@ -30,7 +30,7 @@ from .attachments import extract_file, parse_attachment
 async def lifespan(_app: FastAPI):
     _app.state.upload_slots = asyncio.Semaphore(2)
     init_db()
-    from .consultation.orchestrator import limits
+    from .consultation.state import limits
     limits()
     runs.recover_interrupted()
     if (RAG_MODE == "hybrid" and os.getenv("QIWEN_RAG_RERANK_MODE", "cross_encoder") == "cross_encoder"
@@ -524,7 +524,7 @@ def _save_answer(run: runs.Run, result: dict, trace: dict):
                 raise RuntimeError("Personal plan does not satisfy its release capability")
             safe_plan, review = checked, latest_review
         trace = {**trace, **{key: result.get(key) for key in ("architecture_version", "policy_version", "verification", "plan_candidate_id")},
-                 "workflow_cursor": result["orchestration"]["cursor"]}
+                 "workflow_cursor": result["workflow_state"]["cursor"]}
     elif result.get("intent_type") == "diagnose" and not result.get("safety_errors"):
         checked, latest_review = review_plan(candidate, result.get("profile", {}))
         stored = one("SELECT status,review FROM candidates WHERE id=? AND run_id=?", (run.candidate_id, run.id))

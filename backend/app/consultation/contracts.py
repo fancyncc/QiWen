@@ -9,9 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..prescription import CandidatePlan, Dosage
 
-ARCHITECTURE = "workflow_sequential_agents_v1"
+ARCHITECTURE = "workflow_sequential_agents_v2"
 POLICY = "sequential_review_v1"
-DEFINITION = "qiwen_sequential_consultation_v1"
+DEFINITION = "qiwen_sequential_consultation_v2"
 ORDER = ["bianzheng", "formula", "herb", "reviewer"]
 ID = Annotated[str, Field(min_length=1, max_length=64)]
 SourceID = Annotated[str, Field(min_length=1, max_length=200)]
@@ -99,7 +99,7 @@ class StageCompletion(Contract):
 
 
 class WorkflowCursor(Contract):
-    workflow_definition_id: Literal["qiwen_sequential_consultation_v1"] = DEFINITION
+    workflow_definition_id: Literal["qiwen_sequential_consultation_v2"] = DEFINITION
     stage_order: list[StageName] = Field(default_factory=lambda: list(ORDER), min_length=4, max_length=4)
     current_stage: Literal["bianzheng", "formula", "herb", "reviewer", "finished"] = "bianzheng"
     stage_index: int = Field(default=1, ge=1, le=5)
@@ -120,7 +120,7 @@ class WorkflowCursor(Contract):
 
 class ConsultationGoal(Contract):
     goal_id: ID
-    workflow_definition_id: Literal["qiwen_sequential_consultation_v1"] = DEFINITION
+    workflow_definition_id: Literal["qiwen_sequential_consultation_v2"] = DEFINITION
     answer_focus: list[Annotated[str, Field(max_length=300)]] = Field(max_length=10)
     allowed_result_kinds: list[ResultKind] = Field(max_length=6)
     required_stage_order: list[StageName] = Field(default_factory=lambda: list(ORDER), min_length=4, max_length=4)
@@ -134,27 +134,31 @@ class ConsultationGoal(Contract):
         return self
 
 
-class OrchestratorDecision(Contract):
+class WorkflowDispatchRecord(Contract):
+    """A program-generated audit record, never an LLM output schema."""
+    decision_id: ID
+    run_id: ID
     current_stage: StageName
-    action: Literal["dispatch_current", "advance", "pause", "retry_current", "apply_review_repair", "finalize"]
-    purpose: Literal["initial", "evidence_recovery", "resolve_conflict", "repair"] | None
-    goal_text: Text | None
+    stage_index: int = Field(ge=1, le=4)
+    origin: Literal["workflow"] = "workflow"
+    purpose: Literal["initial", "repair"]
+    goal_text: Text
     input_artifact_ids: list[ID] = Field(max_length=20)
     evidence_ids: list[SourceID] = Field(max_length=60)
     issue_ids: list[ID] = Field(max_length=30)
-    question_ids: list[ID] = Field(max_length=3)
     repair_ticket_id: ID | None
-    reason_code: Literal["initial_analysis", "upstream_ready", "evidence_gap", "expert_conflict", "review_repair",
-                         "patient_gap", "goal_satisfied", "limited_evidence"]
+    reason_code: Literal["initial_analysis", "upstream_ready", "review_repair"]
+    scope_sha256: Hash
+    created_at: str
 
     @model_validator(mode="after")
-    def action_fields(self):
-        if self.action in {"dispatch_current", "retry_current"} and (not self.purpose or not self.goal_text):
-            raise ValueError("Dispatch requires purpose and goal")
-        if self.action == "pause" and not self.question_ids:
-            raise ValueError("Pause requires actual questions")
-        if self.action == "apply_review_repair" and (not self.repair_ticket_id or not self.issue_ids):
-            raise ValueError("Repair requires a valid ticket")
+    def bound_stage(self):
+        if ORDER[self.stage_index - 1] != self.current_stage:
+            raise ValueError("Dispatch stage and index disagree")
+        if (self.purpose == "repair") != bool(self.repair_ticket_id):
+            raise ValueError("Repair dispatch must bind its ticket")
+        if self.purpose == "repair" and (not self.issue_ids or self.reason_code != "review_repair"):
+            raise ValueError("Repair dispatch requires actual review issues")
         return self
 
 
@@ -603,7 +607,7 @@ class ReviewPackage(Contract):
     schema_version: Literal[1] = 1
     run_id: ID
     original_query: str = Field(min_length=1, max_length=4000)
-    architecture_version: Literal["workflow_sequential_agents_v1"] = ARCHITECTURE
+    architecture_version: Literal["workflow_sequential_agents_v2"] = ARCHITECTURE
     policy_version: Literal["sequential_review_v1"] = POLICY
     hash_schema_version: Literal[1] = 1
     plan_fingerprint_version: Literal["legacy_v1"] = "legacy_v1"
@@ -805,7 +809,7 @@ class ReviewAttempt(Contract):
 
 class RunEnvelope(Contract):
     schema_version: Literal[1] = 1
-    architecture_version: Literal["workflow_sequential_agents_v1"] = ARCHITECTURE
+    architecture_version: Literal["workflow_sequential_agents_v2"] = ARCHITECTURE
     workflow_cursor: WorkflowCursor
     policy_version: Literal["sequential_review_v1"] = POLICY
     hash_schema_version: Literal[1] = 1

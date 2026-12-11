@@ -1,6 +1,6 @@
 # 岐问问答流程与 Agent
 
-生产入口统一为一套 Workflow。Orchestrator 按固定顺序调度辨证、方剂、本草、审核四个 Agent；`fixed`、`multi` 仅为旧客户端兼容参数，都映射到同一个图。页面已移除框架选择器，旧消息按原来保存的流程展示。
+生产入口统一为一套 Workflow。Workflow 代码按固定顺序调度辨证、方剂、本草、审核四个 Agent；`fixed`、`multi` 仅为旧客户端兼容参数，都映射到同一个图。页面已移除框架选择器，旧消息按原来保存的流程展示。
 
 详细流程与字段说明见 [审核稿](workflow_review_packet.md) 和 [实施计划](unified_workflow_implementation_plan.md)。实际类型、必填项、枚举、长度和数量约束见由代码导出的 [完整 JSON Schema](unified_workflow_contracts.schema.json)，代码入口为 `backend/app/consultation/contracts.py`。
 
@@ -10,13 +10,13 @@
 flowchart TD
     Q[用户 Query / 所选附件] --> P[归属校验、对象解析、病程、画像与前置安全检查]
     P -->|对象或必要事实未明| T[可信追问 / 风险 / 服务不可用模板]
-    P -->|正式临床或公开知识任务| O[Orchestrator 准备当前阶段任务]
+    P -->|正式临床或公开知识任务| O[Workflow 代码准备当前阶段任务]
     O --> B[辨证 Agent：事实、依据、鉴别、治法或知识解释]
-    B --> O2[Orchestrator 交接辨证产物]
+    B --> O2[Workflow 代码交接辨证产物]
     O2 --> F[方剂 Agent：真实来源比较 / 候选或明确空候选]
-    F --> O3[Orchestrator 交接累计产物]
+    F --> O3[Workflow 代码交接累计产物]
     O3 --> H[本草 Agent：实际药材、风险、配伍与剂量核对]
-    H --> O4[Orchestrator 调度末端审核]
+    H --> O4[Workflow 代码调度末端审核]
     O4 --> S[生成完整正文、参考卡片及说明；程序核验；冻结审查包]
     S --> R[审核 Agent：独立读取冻结产物与证据并逐项验收]
     R -->|pass 且程序门禁通过| A[签发单次 ReleasePermit]
@@ -24,6 +24,7 @@ flowchart TD
     X -->|辨证返工| B
     X -->|方剂返工| F
     X -->|本草返工| H
+    X -->|仅综合文本返工| S
     R -->|必要追问 / 拒绝 / 返工耗尽| T
     B -->|必要患者追问| T
     F -->|必要患者追问| T
@@ -34,7 +35,7 @@ flowchart TD
     C --> D[同事务保存答复、状态、摘要、answer.final并消费许可]
 ```
 
-图中返工箭头均由 Orchestrator 执行，不能越过固定后继。正常调度只允许 `dispatch_current`；不存在自由挑选、跳过或并行执行主阶段。空候选仍实际执行方剂和本草。知识任务使用公开上下文，也经过四阶段，不要求患者补充病情，不构造个人处方。
+图中返工箭头均由 Workflow 代码执行，不能越过固定后继。正常调度只允许固定后继；不存在自由挑选、跳过或并行执行主阶段。空候选仍实际执行方剂和本草。知识任务使用公开上下文，也经过四阶段，不要求患者补充病情，不构造个人处方。
 
 ## 阶段职责与权限
 

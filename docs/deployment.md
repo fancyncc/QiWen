@@ -2,14 +2,16 @@
 
 ## 统一主链与验收配置
 
-生产只运行 `workflow_sequential_agents_v1`，旧 `fixed/multi` 请求均进入同一主链。模型角色增加 `orchestrator`；`reviewer` 负责独立末端审核，支持现有 `QIWEN_MODEL_<ROLE>` 及对应超时、重试、上下文配置。
+生产只运行 `workflow_sequential_agents_v2`，旧 `fixed/multi` 请求均进入同一主链。不再注册调度模型角色；`reviewer` 负责独立末端审核，支持现有 `QIWEN_MODEL_<ROLE>` 及对应超时、重试、上下文配置。
 
 | 配置 | 默认值 | 合法范围 |
 | --- | ---: | --- |
-| `QIWEN_ORCHESTRATOR_MAX_STAGE_DISPATCHES` | 12 | 4–12 |
+| `QIWEN_WORKFLOW_MAX_STAGE_DISPATCHES` | 12 | 4–12 |
 | `QIWEN_ACCEPTANCE_MAX_REPAIR_ROUNDS` | 2 | 0–2 |
 | `QIWEN_REVIEW_MAX_MODEL_STEPS` | 6 | 1–6 |
 | `QIWEN_REVIEW_MAX_TOOL_CALLS` | 12 | 1–12 |
+
+旧 `QIWEN_ORCHESTRATOR_MAX_STAGE_DISPATCHES` 仅作为弃用别名，新配置优先；只设置旧名会发出弃用提示。`QIWEN_MODEL_ORCHESTRATOR` 及其 timeout/retries 等角色配置不再生效，不触发请求或探针。
 
 这些是主链和审核的附加上限，不能突破总运行预算。非法配置在启动时报错，只显示变量名。默认上下文仍为 32768、输出预留 4096；审核通过重复文本引用、表格及分步只读工具降低重复输入，完整原包保留，超出容量时停止，不能删除风险事实或旧阻断问题。
 

@@ -422,7 +422,7 @@ def test_full_branching_flow_persists_trace_and_session_summary(monkeypatch):
         assert 2 <= stages.count("formula") <= 3
         assert any(item["stage"] == "formula" and item["status"] == "insufficient_evidence"
                    and "no_candidate" in item["reasons"] for item in saved["trace"]["stage_acceptances"])
-        assert "rewrite_query" not in stages and "orchestrator" in stages
+        assert "rewrite_query" not in stages and "workflow_start" in stages
         assert stages[-3:] == ["context_budget", "episode_write", "finish"]
         profile = client.get(f"/api/profiles/{user_id}", headers=headers).json()
         assert profile["allergies"] == "甘草"

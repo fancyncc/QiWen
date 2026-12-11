@@ -39,8 +39,8 @@ from .stage_acceptance import accept_stage, scope_signature, StageRejected
 class FlowState(TypedDict, total=False):
     architecture_version: str
     policy_version: str
-    orchestration: dict
-    orchestrator_task: dict
+    workflow_state: dict
+    stage_task: dict
     input_pending_inquiry: dict
     verification: dict
     frozen_presentation: dict
@@ -1242,7 +1242,7 @@ def build_graph(mode: str = "multi"):
 
 
 LABELS = {
-    "orchestrator": "阶段调度与交接",
+    "workflow_start": "初始化工作流",
     "episode_resolve": "确认本次病程",
     "knowledge_search": "知识检索", "knowledge_answer": "知识解答",
     "prepare": "资料准备", "document_parse": "文档解析", "subject_resolve": "确认问诊对象", "profile_load": "加载本人画像",

@@ -1,0 +1,5505 @@
+{
+  "$defs": {
+    "AcceptanceDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptance_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Acceptance Id",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "release",
+            "repair",
+            "ask_user",
+            "restrict",
+            "abort"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "blocking_finding_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Blocking Finding Ids",
+          "type": "array"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "fallback_template_id": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fallback Template Id"
+        },
+        "gate_check_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Gate Check Ids",
+          "type": "array"
+        },
+        "package_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Package Id",
+          "type": "string"
+        },
+        "package_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Package Sha256",
+          "type": "string"
+        },
+        "policy_version": {
+          "const": "sequential_review_v1",
+          "default": "sequential_review_v1",
+          "title": "Policy Version",
+          "type": "string"
+        },
+        "question_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Question Ids",
+          "type": "array"
+        },
+        "reason_codes": {
+          "items": {
+            "enum": [
+              "scope_mismatch",
+              "unauthorized_source",
+              "stale_scope",
+              "stale_evidence",
+              "fabricated_fact",
+              "negation_misread",
+              "citation_not_found",
+              "citation_not_supporting",
+              "claim_coverage_missing",
+              "assessment_conflict",
+              "composition_mismatch",
+              "unsupported_selection",
+              "known_allergy",
+              "compatibility_conflict",
+              "known_special_risk",
+              "dose_source_missing",
+              "dose_source_mismatch",
+              "unsafe_dose_statement",
+              "artifact_version_mismatch",
+              "candidate_hash_mismatch",
+              "safety_warning_omitted",
+              "summary_distortion",
+              "required_patient_input",
+              "goal_not_answered",
+              "optional_information_unknown",
+              "reference_dose_unavailable"
+            ],
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Reason Codes",
+          "type": "array"
+        },
+        "release_permit_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Release Permit Id"
+        },
+        "repair_ticket_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Repair Ticket Id"
+        },
+        "review_attempt_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Review Attempt Id"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "acceptance_id",
+        "run_id",
+        "review_attempt_id",
+        "package_id",
+        "package_sha256",
+        "action",
+        "reason_codes",
+        "gate_check_ids",
+        "blocking_finding_ids",
+        "repair_ticket_id",
+        "question_ids",
+        "release_permit_id",
+        "fallback_template_id",
+        "created_at"
+      ],
+      "title": "AcceptanceDecision",
+      "type": "object"
+    },
+    "AnswerDraft": {
+      "additionalProperties": false,
+      "properties": {
+        "answer_candidate_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Answer Candidate Id",
+          "type": "string"
+        },
+        "artifact_refs": {
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "maxItems": 20,
+          "title": "Artifact Refs",
+          "type": "array"
+        },
+        "body_markdown": {
+          "maxLength": 24000,
+          "title": "Body Markdown",
+          "type": "string"
+        },
+        "candidate_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Id"
+        },
+        "candidate_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Sha256"
+        },
+        "claims": {
+          "items": {
+            "$ref": "#/$defs/ClaimRecord"
+          },
+          "maxItems": 80,
+          "title": "Claims",
+          "type": "array"
+        },
+        "content_origin": {
+          "enum": [
+            "model",
+            "deterministic_template"
+          ],
+          "title": "Content Origin",
+          "type": "string"
+        },
+        "content_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Content Sha256",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "draft_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Draft Id",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "presentation_payload": {
+          "$ref": "#/$defs/FrozenPresentation"
+        },
+        "question_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Question Ids",
+          "type": "array"
+        },
+        "result_kind": {
+          "enum": [
+            "knowledge",
+            "clinical_analysis",
+            "formula_reference",
+            "clarification",
+            "risk_notice",
+            "requirements"
+          ],
+          "title": "Result Kind",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "sections": {
+          "items": {
+            "$ref": "#/$defs/AnswerSection"
+          },
+          "maxItems": 12,
+          "title": "Sections",
+          "type": "array"
+        },
+        "supersedes_draft_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Supersedes Draft Id"
+        },
+        "template_id": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Template Id"
+        },
+        "template_version": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Template Version"
+        }
+      },
+      "required": [
+        "draft_id",
+        "answer_candidate_id",
+        "revision",
+        "supersedes_draft_id",
+        "run_id",
+        "scope_sha256",
+        "result_kind",
+        "content_origin",
+        "template_id",
+        "template_version",
+        "sections",
+        "claims",
+        "artifact_refs",
+        "candidate_id",
+        "candidate_sha256",
+        "question_ids",
+        "evidence_ids",
+        "presentation_payload",
+        "body_markdown",
+        "content_sha256",
+        "created_at"
+      ],
+      "title": "AnswerDraft",
+      "type": "object"
+    },
+    "AnswerSection": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_refs": {
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "maxItems": 10,
+          "title": "Artifact Refs",
+          "type": "array"
+        },
+        "content": {
+          "maxLength": 6000,
+          "title": "Content",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "assessment",
+            "formula",
+            "herb",
+            "non_drug",
+            "guidance",
+            "limitations",
+            "citations",
+            "question",
+            "notice",
+            "knowledge",
+            "requirements"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "section_id": {
+          "maxLength": 80,
+          "title": "Section Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 100,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "section_id",
+        "kind",
+        "title",
+        "content",
+        "artifact_refs"
+      ],
+      "title": "AnswerSection",
+      "type": "object"
+    },
+    "ArtifactRef": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "payload_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Payload Sha256",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "revision",
+        "payload_sha256"
+      ],
+      "title": "ArtifactRef",
+      "type": "object"
+    },
+    "BianzhengPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "clinical_basis": {
+          "items": {
+            "$ref": "#/$defs/ClinicalBasisItem"
+          },
+          "maxItems": 6,
+          "title": "Clinical Basis",
+          "type": "array"
+        },
+        "conclusion": {
+          "maxLength": 3000,
+          "title": "Conclusion",
+          "type": "string"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confidence"
+        },
+        "differentials": {
+          "items": {
+            "$ref": "#/$defs/DifferentialItem"
+          },
+          "maxItems": 3,
+          "title": "Differentials",
+          "type": "array"
+        },
+        "opposing_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Opposing Fact Ids",
+          "type": "array"
+        },
+        "summary": {
+          "maxLength": 1000,
+          "title": "Summary",
+          "type": "string"
+        },
+        "supporting_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Supporting Fact Ids",
+          "type": "array"
+        },
+        "syndrome": {
+          "maxLength": 200,
+          "title": "Syndrome",
+          "type": "string"
+        },
+        "treatment_principle": {
+          "maxLength": 300,
+          "title": "Treatment Principle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "syndrome",
+        "conclusion",
+        "summary",
+        "supporting_fact_ids",
+        "opposing_fact_ids",
+        "clinical_basis",
+        "differentials",
+        "treatment_principle",
+        "confidence"
+      ],
+      "title": "BianzhengPayload",
+      "type": "object"
+    },
+    "CandidateEnvelope": {
+      "additionalProperties": false,
+      "properties": {
+        "assessment_ref": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "candidate_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "formula_evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Formula Evidence Ids",
+          "type": "array"
+        },
+        "plan": {
+          "$ref": "#/$defs/CandidatePlan"
+        },
+        "plan_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Plan Sha256",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "under_review",
+            "rejected",
+            "approved",
+            "final",
+            "superseded"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "supersedes_candidate_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Supersedes Candidate Id"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "revision",
+        "supersedes_candidate_id",
+        "scope_sha256",
+        "assessment_ref",
+        "formula_evidence_ids",
+        "plan",
+        "plan_sha256",
+        "status"
+      ],
+      "title": "CandidateEnvelope",
+      "type": "object"
+    },
+    "CandidatePlan": {
+      "additionalProperties": false,
+      "properties": {
+        "herbs": {
+          "items": {
+            "$ref": "#/$defs/Herb"
+          },
+          "maxItems": 40,
+          "title": "Herbs",
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "herbs"
+      ],
+      "title": "CandidatePlan",
+      "type": "object"
+    },
+    "CheckResult": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "finding_codes": {
+          "items": {
+            "enum": [
+              "scope_mismatch",
+              "unauthorized_source",
+              "stale_scope",
+              "stale_evidence",
+              "fabricated_fact",
+              "negation_misread",
+              "citation_not_found",
+              "citation_not_supporting",
+              "claim_coverage_missing",
+              "assessment_conflict",
+              "composition_mismatch",
+              "unsupported_selection",
+              "known_allergy",
+              "compatibility_conflict",
+              "known_special_risk",
+              "dose_source_missing",
+              "dose_source_mismatch",
+              "unsafe_dose_statement",
+              "artifact_version_mismatch",
+              "candidate_hash_mismatch",
+              "safety_warning_omitted",
+              "summary_distortion",
+              "required_patient_input",
+              "goal_not_answered",
+              "optional_information_unknown",
+              "reference_dose_unavailable"
+            ],
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Finding Codes",
+          "type": "array"
+        },
+        "observation_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Observation Ids",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "unknown",
+            "not_applicable"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "finding_codes",
+        "evidence_ids",
+        "observation_ids"
+      ],
+      "title": "CheckResult",
+      "type": "object"
+    },
+    "ClaimRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_refs": {
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "maxItems": 10,
+          "title": "Artifact Refs",
+          "type": "array"
+        },
+        "claim_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Claim Id",
+          "type": "string"
+        },
+        "end_char": {
+          "exclusiveMinimum": 0,
+          "title": "End Char",
+          "type": "integer"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Fact Ids",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "patient_fact",
+            "clinical_inference",
+            "source_statement",
+            "formula_composition",
+            "dose_statement",
+            "safety_statement"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "section_id": {
+          "maxLength": 80,
+          "title": "Section Id",
+          "type": "string"
+        },
+        "start_char": {
+          "minimum": 0,
+          "title": "Start Char",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "claim_id",
+        "section_id",
+        "start_char",
+        "end_char",
+        "kind",
+        "fact_ids",
+        "evidence_ids",
+        "artifact_refs"
+      ],
+      "title": "ClaimRecord",
+      "type": "object"
+    },
+    "ClinicalBasisItem": {
+      "additionalProperties": false,
+      "properties": {
+        "basis_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Basis Id",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "statement": {
+          "maxLength": 1000,
+          "title": "Statement",
+          "type": "string"
+        },
+        "supporting_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Supporting Fact Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "basis_id",
+        "statement",
+        "supporting_fact_ids",
+        "evidence_ids"
+      ],
+      "title": "ClinicalBasisItem",
+      "type": "object"
+    },
+    "ClinicalNote": {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "content": {
+          "maxLength": 6000,
+          "title": "Content",
+          "type": "string"
+        },
+        "evidence": {
+          "default": "",
+          "maxLength": 6000,
+          "title": "Evidence",
+          "type": "string"
+        },
+        "expert": {
+          "maxLength": 80,
+          "title": "Expert",
+          "type": "string"
+        },
+        "prescription_advice": {
+          "default": "",
+          "maxLength": 6000,
+          "title": "Prescription Advice",
+          "type": "string"
+        },
+        "public_warnings": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Public Warnings",
+          "type": "array"
+        },
+        "reasoning": {
+          "default": "",
+          "maxLength": 6000,
+          "title": "Reasoning",
+          "type": "string"
+        },
+        "recommended_formulas": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Recommended Formulas",
+          "type": "array"
+        },
+        "status": {
+          "default": "",
+          "maxLength": 100,
+          "title": "Status",
+          "type": "string"
+        },
+        "summary": {
+          "default": "",
+          "maxLength": 6000,
+          "title": "Summary",
+          "type": "string"
+        },
+        "syndrome": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Syndrome",
+          "type": "string"
+        },
+        "uncertainties": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Uncertainties",
+          "type": "array"
+        },
+        "warning": {
+          "default": "",
+          "maxLength": 6000,
+          "title": "Warning",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expert",
+        "content"
+      ],
+      "title": "ClinicalNote",
+      "type": "object"
+    },
+    "CompatibilityView": {
+      "additionalProperties": false,
+      "properties": {
+        "dosage_status": {
+          "default": "not_requested",
+          "enum": [
+            "verified",
+            "unverified",
+            "rejected",
+            "not_requested"
+          ],
+          "title": "Dosage Status",
+          "type": "string"
+        },
+        "personal_plan_approved": {
+          "default": false,
+          "title": "Personal Plan Approved",
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "unknown",
+            "not_checked",
+            "conflict_retrying",
+            "conflict_unresolved"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "CompatibilityView",
+      "type": "object"
+    },
+    "ConsultationGoal": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_result_kinds": {
+          "items": {
+            "enum": [
+              "knowledge",
+              "clinical_analysis",
+              "formula_reference",
+              "clarification",
+              "risk_notice",
+              "requirements"
+            ],
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Allowed Result Kinds",
+          "type": "array"
+        },
+        "answer_focus": {
+          "items": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Answer Focus",
+          "type": "array"
+        },
+        "completion_criteria": {
+          "items": {
+            "enum": [
+              "scope_integrity",
+              "fact_fidelity",
+              "evidence_integrity",
+              "clinical_consistency",
+              "formula_provenance",
+              "herb_safety",
+              "dosage_integrity",
+              "cross_artifact_consistency",
+              "answer_fidelity",
+              "goal_completion"
+            ],
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Completion Criteria",
+          "type": "array"
+        },
+        "goal_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "required_stage_order": {
+          "items": {
+            "enum": [
+              "bianzheng",
+              "formula",
+              "herb",
+              "reviewer"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Required Stage Order",
+          "type": "array"
+        },
+        "unresolved_issue_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Unresolved Issue Ids",
+          "type": "array"
+        },
+        "workflow_definition_id": {
+          "const": "qiwen_sequential_consultation_v1",
+          "default": "qiwen_sequential_consultation_v1",
+          "title": "Workflow Definition Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "goal_id",
+        "answer_focus",
+        "allowed_result_kinds",
+        "completion_criteria"
+      ],
+      "title": "ConsultationGoal",
+      "type": "object"
+    },
+    "CriterionAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "criterion": {
+          "enum": [
+            "scope_integrity",
+            "fact_fidelity",
+            "evidence_integrity",
+            "clinical_consistency",
+            "formula_provenance",
+            "herb_safety",
+            "dosage_integrity",
+            "cross_artifact_consistency",
+            "answer_fidelity",
+            "goal_completion"
+          ],
+          "title": "Criterion",
+          "type": "string"
+        },
+        "explanation": {
+          "maxLength": 500,
+          "title": "Explanation",
+          "type": "string"
+        },
+        "finding_indexes": {
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 30,
+          "title": "Finding Indexes",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "unknown",
+            "not_applicable"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "criterion",
+        "status",
+        "finding_indexes",
+        "explanation"
+      ],
+      "title": "CriterionAssessment",
+      "type": "object"
+    },
+    "DifferentialItem": {
+      "additionalProperties": false,
+      "properties": {
+        "explanation": {
+          "maxLength": 1000,
+          "title": "Explanation",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "title": "Name",
+          "type": "string"
+        },
+        "opposing_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Opposing Fact Ids",
+          "type": "array"
+        },
+        "supporting_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Supporting Fact Ids",
+          "type": "array"
+        },
+        "unknown_items": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Unknown Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "supporting_fact_ids",
+        "opposing_fact_ids",
+        "unknown_items",
+        "explanation"
+      ],
+      "title": "DifferentialItem",
+      "type": "object"
+    },
+    "Dosage": {
+      "additionalProperties": false,
+      "properties": {
+        "max": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min"
+        },
+        "unit": {
+          "default": "g",
+          "enum": [
+            "g",
+            "mg",
+            "ml",
+            "unconverted"
+          ],
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "title": "Dosage",
+      "type": "object"
+    },
+    "EvidenceLocator": {
+      "additionalProperties": false,
+      "properties": {
+        "chapter": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Chapter"
+        },
+        "end_char": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End Char"
+        },
+        "paragraph": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Paragraph"
+        },
+        "start_char": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Start Char"
+        },
+        "title": {
+          "maxLength": 300,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "chapter",
+        "paragraph",
+        "start_char",
+        "end_char"
+      ],
+      "title": "EvidenceLocator",
+      "type": "object"
+    },
+    "EvidenceRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Evidence Id",
+          "type": "string"
+        },
+        "excerpt": {
+          "maxLength": 4000,
+          "title": "Excerpt",
+          "type": "string"
+        },
+        "excerpt_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Excerpt Sha256",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "classics",
+            "formula",
+            "herb",
+            "dosage",
+            "attachment",
+            "rule"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "locator": {
+          "$ref": "#/$defs/EvidenceLocator"
+        },
+        "observation_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Observation Id",
+          "type": "string"
+        },
+        "provenance_refs": {
+          "items": {
+            "$ref": "#/$defs/SourceRevisionRef"
+          },
+          "maxItems": 20,
+          "title": "Provenance Refs",
+          "type": "array"
+        },
+        "source_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Source Sha256",
+          "type": "string"
+        },
+        "source_version": {
+          "maxLength": 200,
+          "title": "Source Version",
+          "type": "string"
+        },
+        "verification_status": {
+          "enum": [
+            "source_verified",
+            "unverified",
+            "invalid"
+          ],
+          "title": "Verification Status",
+          "type": "string"
+        },
+        "visibility": {
+          "enum": [
+            "public",
+            "current_run_private"
+          ],
+          "title": "Visibility",
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence_id",
+        "kind",
+        "source_id",
+        "source_version",
+        "source_sha256",
+        "excerpt",
+        "excerpt_sha256",
+        "locator",
+        "provenance_refs",
+        "observation_id",
+        "visibility",
+        "verification_status"
+      ],
+      "title": "EvidenceRecord",
+      "type": "object"
+    },
+    "ExpertArtifact": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptance_receipt_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Acceptance Receipt Id",
+          "type": "string"
+        },
+        "artifact_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "artifact_status": {
+          "enum": [
+            "completed",
+            "need_user_input",
+            "insufficient_evidence"
+          ],
+          "title": "Artifact Status",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 60,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "expert": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb"
+          ],
+          "title": "Expert",
+          "type": "string"
+        },
+        "information_gap": {
+          "enum": [
+            "patient",
+            "optional",
+            "evidence",
+            "none"
+          ],
+          "title": "Information Gap",
+          "type": "string"
+        },
+        "input_artifact_refs": {
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "maxItems": 20,
+          "title": "Input Artifact Refs",
+          "type": "array"
+        },
+        "lifecycle": {
+          "enum": [
+            "active",
+            "superseded",
+            "rejected"
+          ],
+          "title": "Lifecycle",
+          "type": "string"
+        },
+        "payload": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BianzhengPayload"
+            },
+            {
+              "$ref": "#/$defs/FormulaPayload"
+            },
+            {
+              "$ref": "#/$defs/HerbPayload"
+            }
+          ],
+          "title": "Payload"
+        },
+        "payload_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Payload Sha256",
+          "type": "string"
+        },
+        "question_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Question Ids",
+          "type": "array"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "supersedes_artifact_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Supersedes Artifact Id"
+        },
+        "task_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Task Id",
+          "type": "string"
+        },
+        "uncertainties": {
+          "items": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Uncertainties",
+          "type": "array"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "run_id",
+        "task_id",
+        "expert",
+        "revision",
+        "supersedes_artifact_id",
+        "scope_sha256",
+        "input_artifact_refs",
+        "artifact_status",
+        "information_gap",
+        "question_ids",
+        "uncertainties",
+        "evidence_ids",
+        "payload",
+        "payload_sha256",
+        "acceptance_receipt_id",
+        "lifecycle",
+        "created_at"
+      ],
+      "title": "ExpertArtifact",
+      "type": "object"
+    },
+    "ExpertTask": {
+      "additionalProperties": false,
+      "properties": {
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "decision_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Decision Id",
+          "type": "string"
+        },
+        "dispatch_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 60,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "expected_payload_type": {
+          "enum": [
+            "bianzheng.v1",
+            "formula.v1",
+            "herb.v1"
+          ],
+          "title": "Expected Payload Type",
+          "type": "string"
+        },
+        "expert": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb"
+          ],
+          "title": "Expert",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        },
+        "goal_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "goal_text": {
+          "maxLength": 1000,
+          "title": "Goal Text",
+          "type": "string"
+        },
+        "handoff_context": {
+          "$ref": "#/$defs/HandoffContext"
+        },
+        "input_artifact_refs": {
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "maxItems": 20,
+          "title": "Input Artifact Refs",
+          "type": "array"
+        },
+        "issue_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Issue Ids",
+          "type": "array"
+        },
+        "max_model_steps": {
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Max Model Steps",
+          "type": "integer"
+        },
+        "purpose": {
+          "enum": [
+            "initial",
+            "evidence_recovery",
+            "resolve_conflict",
+            "repair"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "stage_index": {
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Stage Index",
+          "type": "integer"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "completed",
+            "failed",
+            "cancelled",
+            "invalidated"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "task_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Task Id",
+          "type": "string"
+        },
+        "tool_allowlist": {
+          "items": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Tool Allowlist",
+          "type": "array"
+        }
+      },
+      "required": [
+        "task_id",
+        "run_id",
+        "goal_id",
+        "decision_id",
+        "expert",
+        "stage_index",
+        "dispatch_id",
+        "purpose",
+        "goal_text",
+        "scope_sha256",
+        "handoff_context",
+        "input_artifact_refs",
+        "evidence_ids",
+        "issue_ids",
+        "expected_payload_type",
+        "tool_allowlist",
+        "max_model_steps",
+        "status",
+        "created_at",
+        "started_at",
+        "finished_at"
+      ],
+      "title": "ExpertTask",
+      "type": "object"
+    },
+    "FactRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "assertion": {
+          "enum": [
+            "present",
+            "absent",
+            "uncertain"
+          ],
+          "title": "Assertion",
+          "type": "string"
+        },
+        "category": {
+          "maxLength": 80,
+          "title": "Category",
+          "type": "string"
+        },
+        "confirmation": {
+          "enum": [
+            "explicit",
+            "user_confirmed",
+            "pending"
+          ],
+          "title": "Confirmation",
+          "type": "string"
+        },
+        "entity": {
+          "maxLength": 100,
+          "title": "Entity",
+          "type": "string"
+        },
+        "fact_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Fact Id",
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/FactSource"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Sources",
+          "type": "array"
+        },
+        "subject": {
+          "maxLength": 80,
+          "title": "Subject",
+          "type": "string"
+        },
+        "temporal_scope": {
+          "enum": [
+            "current",
+            "past",
+            "ended",
+            "unknown"
+          ],
+          "title": "Temporal Scope",
+          "type": "string"
+        },
+        "value_text": {
+          "maxLength": 1000,
+          "title": "Value Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fact_id",
+        "category",
+        "entity",
+        "subject",
+        "assertion",
+        "temporal_scope",
+        "confirmation",
+        "value_text",
+        "sources"
+      ],
+      "title": "FactRecord",
+      "type": "object"
+    },
+    "FactSource": {
+      "additionalProperties": false,
+      "properties": {
+        "collected_at": {
+          "title": "Collected At",
+          "type": "string"
+        },
+        "end_char": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End Char"
+        },
+        "kind": {
+          "enum": [
+            "message",
+            "attachment",
+            "confirmed_profile"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "quote": {
+          "maxLength": 1000,
+          "title": "Quote",
+          "type": "string"
+        },
+        "source_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_revision": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Revision"
+        },
+        "start_char": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Start Char"
+        }
+      },
+      "required": [
+        "kind",
+        "source_id",
+        "source_revision",
+        "quote",
+        "start_char",
+        "end_char",
+        "collected_at"
+      ],
+      "title": "FactSource",
+      "type": "object"
+    },
+    "FindingProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "scope_mismatch",
+            "unauthorized_source",
+            "stale_scope",
+            "stale_evidence",
+            "fabricated_fact",
+            "negation_misread",
+            "citation_not_found",
+            "citation_not_supporting",
+            "claim_coverage_missing",
+            "assessment_conflict",
+            "composition_mismatch",
+            "unsupported_selection",
+            "known_allergy",
+            "compatibility_conflict",
+            "known_special_risk",
+            "dose_source_missing",
+            "dose_source_mismatch",
+            "unsafe_dose_statement",
+            "artifact_version_mismatch",
+            "candidate_hash_mismatch",
+            "safety_warning_omitted",
+            "summary_distortion",
+            "required_patient_input",
+            "goal_not_answered",
+            "optional_information_unknown",
+            "reference_dose_unavailable"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "criterion": {
+          "enum": [
+            "scope_integrity",
+            "fact_fidelity",
+            "evidence_integrity",
+            "clinical_consistency",
+            "formula_provenance",
+            "herb_safety",
+            "dosage_integrity",
+            "cross_artifact_consistency",
+            "answer_fidelity",
+            "goal_completion"
+          ],
+          "title": "Criterion",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 1500,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Fact Ids",
+          "type": "array"
+        },
+        "field_path": {
+          "maxLength": 300,
+          "pattern": "^(?:/.*)?$",
+          "title": "Field Path",
+          "type": "string"
+        },
+        "repairability": {
+          "enum": [
+            "repairable",
+            "patient_input",
+            "nonrepairable"
+          ],
+          "title": "Repairability",
+          "type": "string"
+        },
+        "required_change": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Required Change",
+          "type": "string"
+        },
+        "responsible_stage": {
+          "enum": [
+            "workflow",
+            "bianzheng",
+            "formula",
+            "herb",
+            "synthesis"
+          ],
+          "title": "Responsible Stage",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "error",
+            "warning",
+            "info"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "target_kind": {
+          "enum": [
+            "scope",
+            "fact",
+            "evidence",
+            "artifact",
+            "candidate",
+            "draft",
+            "inquiry"
+          ],
+          "title": "Target Kind",
+          "type": "string"
+        },
+        "target_revision": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target Revision"
+        }
+      },
+      "required": [
+        "criterion",
+        "code",
+        "severity",
+        "target_kind",
+        "target_id",
+        "target_revision",
+        "field_path",
+        "description",
+        "fact_ids",
+        "evidence_ids",
+        "responsible_stage",
+        "repairability",
+        "required_change"
+      ],
+      "title": "FindingProposal",
+      "type": "object"
+    },
+    "FindingResolution": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "explanation": {
+          "maxLength": 1000,
+          "title": "Explanation",
+          "type": "string"
+        },
+        "finding_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Finding Id",
+          "type": "string"
+        },
+        "replacement_artifact_refs": {
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "maxItems": 10,
+          "title": "Replacement Artifact Refs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "finding_id",
+        "replacement_artifact_refs",
+        "evidence_ids",
+        "explanation"
+      ],
+      "title": "FindingResolution",
+      "type": "object"
+    },
+    "FormulaComparisonItem": {
+      "additionalProperties": false,
+      "properties": {
+        "fit_explanation": {
+          "maxLength": 1000,
+          "title": "Fit Explanation",
+          "type": "string"
+        },
+        "formula_evidence_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Formula Evidence Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "title": "Name",
+          "type": "string"
+        },
+        "opposing_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Opposing Fact Ids",
+          "type": "array"
+        },
+        "supporting_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Supporting Fact Ids",
+          "type": "array"
+        },
+        "unmet_conditions": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Unmet Conditions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "formula_evidence_id",
+        "name",
+        "supporting_fact_ids",
+        "opposing_fact_ids",
+        "fit_explanation",
+        "unmet_conditions"
+      ],
+      "title": "FormulaComparisonItem",
+      "type": "object"
+    },
+    "FormulaPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "assessment_ref": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "candidate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CandidateEnvelope"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "compared_formulas": {
+          "items": {
+            "$ref": "#/$defs/FormulaComparisonItem"
+          },
+          "maxItems": 3,
+          "title": "Compared Formulas",
+          "type": "array"
+        },
+        "comparison": {
+          "maxLength": 3000,
+          "title": "Comparison",
+          "type": "string"
+        },
+        "selected_formula_evidence_id": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Selected Formula Evidence Id"
+        },
+        "selection_reason": {
+          "maxLength": 1500,
+          "title": "Selection Reason",
+          "type": "string"
+        },
+        "unmet_conditions": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Unmet Conditions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "assessment_ref",
+        "comparison",
+        "compared_formulas",
+        "selected_formula_evidence_id",
+        "selection_reason",
+        "unmet_conditions",
+        "candidate"
+      ],
+      "title": "FormulaPayload",
+      "type": "object"
+    },
+    "FrozenPresentation": {
+      "additionalProperties": false,
+      "properties": {
+        "compatibility": {
+          "$ref": "#/$defs/CompatibilityView"
+        },
+        "diagnosis_details": {
+          "anyOf": [
+            {
+              "maxLength": 6000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Diagnosis Details"
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/ClinicalNote"
+          },
+          "maxItems": 3,
+          "title": "Notes",
+          "type": "array"
+        },
+        "prescription_reference": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrescriptionReference"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety_warnings": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Safety Warnings",
+          "type": "array"
+        },
+        "sections": {
+          "items": {
+            "$ref": "#/$defs/AnswerSection"
+          },
+          "maxItems": 12,
+          "title": "Sections",
+          "type": "array"
+        }
+      },
+      "required": [
+        "sections",
+        "diagnosis_details",
+        "prescription_reference",
+        "safety_warnings",
+        "compatibility",
+        "notes"
+      ],
+      "title": "FrozenPresentation",
+      "type": "object"
+    },
+    "GateCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_refs": {
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "maxItems": 20,
+          "title": "Artifact Refs",
+          "type": "array"
+        },
+        "candidate_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Sha256"
+        },
+        "check_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Check Id",
+          "type": "string"
+        },
+        "checked_at": {
+          "title": "Checked At",
+          "type": "string"
+        },
+        "code": {
+          "enum": [
+            "scope_integrity",
+            "fact_fidelity",
+            "evidence_integrity",
+            "clinical_consistency",
+            "formula_provenance",
+            "herb_safety",
+            "dosage_integrity",
+            "cross_artifact_consistency",
+            "answer_fidelity",
+            "goal_completion"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "draft_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Draft Sha256"
+        },
+        "evidence_manifest_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Evidence Manifest Sha256",
+          "type": "string"
+        },
+        "finding_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Finding Ids",
+          "type": "array"
+        },
+        "reason_codes": {
+          "items": {
+            "enum": [
+              "scope_mismatch",
+              "unauthorized_source",
+              "stale_scope",
+              "stale_evidence",
+              "fabricated_fact",
+              "negation_misread",
+              "citation_not_found",
+              "citation_not_supporting",
+              "claim_coverage_missing",
+              "assessment_conflict",
+              "composition_mismatch",
+              "unsupported_selection",
+              "known_allergy",
+              "compatibility_conflict",
+              "known_special_risk",
+              "dose_source_missing",
+              "dose_source_mismatch",
+              "unsafe_dose_statement",
+              "artifact_version_mismatch",
+              "candidate_hash_mismatch",
+              "safety_warning_omitted",
+              "summary_distortion",
+              "required_patient_input",
+              "goal_not_answered",
+              "optional_information_unknown",
+              "reference_dose_unavailable"
+            ],
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Reason Codes",
+          "type": "array"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "unknown",
+            "not_applicable"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "check_id",
+        "code",
+        "status",
+        "reason_codes",
+        "scope_sha256",
+        "artifact_refs",
+        "candidate_sha256",
+        "draft_sha256",
+        "evidence_manifest_sha256",
+        "finding_ids",
+        "checked_at"
+      ],
+      "title": "GateCheck",
+      "type": "object"
+    },
+    "HandoffContext": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 256,
+          "title": "Fact Ids",
+          "type": "array"
+        },
+        "identity_mode": {
+          "enum": [
+            "clinical",
+            "knowledge",
+            "unresolved"
+          ],
+          "title": "Identity Mode",
+          "type": "string"
+        },
+        "inquiry_question_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Inquiry Question Ids",
+          "type": "array"
+        },
+        "original_query": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Original Query",
+          "type": "string"
+        },
+        "prior_artifact_refs": {
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "maxItems": 20,
+          "title": "Prior Artifact Refs",
+          "type": "array"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "original_query",
+        "identity_mode",
+        "scope_sha256",
+        "fact_ids",
+        "inquiry_question_ids",
+        "prior_artifact_refs",
+        "evidence_ids"
+      ],
+      "title": "HandoffContext",
+      "type": "object"
+    },
+    "Herb": {
+      "additionalProperties": false,
+      "properties": {
+        "dosage": {
+          "$ref": "#/$defs/Dosage"
+        },
+        "herb_id": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Herb Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "preparation": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Preparation",
+          "type": "string"
+        },
+        "source_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Source Ids",
+          "type": "array"
+        },
+        "verification_status": {
+          "default": "unverified",
+          "enum": [
+            "unverified",
+            "verified",
+            "rejected"
+          ],
+          "title": "Verification Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "herb_id",
+        "name"
+      ],
+      "title": "Herb",
+      "type": "object"
+    },
+    "HerbCheckItem": {
+      "additionalProperties": false,
+      "properties": {
+        "dosage_status": {
+          "enum": [
+            "verified",
+            "unverified",
+            "rejected",
+            "not_requested"
+          ],
+          "title": "Dosage Status",
+          "type": "string"
+        },
+        "effect_explanation": {
+          "maxLength": 1000,
+          "title": "Effect Explanation",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "herb_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Herb Id",
+          "type": "string"
+        },
+        "identity_status": {
+          "enum": [
+            "passed",
+            "failed",
+            "unknown",
+            "not_applicable"
+          ],
+          "title": "Identity Status",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "title": "Name",
+          "type": "string"
+        },
+        "preparation_status": {
+          "enum": [
+            "passed",
+            "failed",
+            "unknown",
+            "not_applicable"
+          ],
+          "title": "Preparation Status",
+          "type": "string"
+        },
+        "risk_notes": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Risk Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "herb_id",
+        "name",
+        "identity_status",
+        "preparation_status",
+        "dosage_status",
+        "evidence_ids",
+        "effect_explanation",
+        "risk_notes"
+      ],
+      "title": "HerbCheckItem",
+      "type": "object"
+    },
+    "HerbPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Id"
+        },
+        "candidate_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Sha256"
+        },
+        "clinical_review": {
+          "maxLength": 3000,
+          "title": "Clinical Review",
+          "type": "string"
+        },
+        "compatibility": {
+          "$ref": "#/$defs/CheckResult"
+        },
+        "formula_ref": {
+          "$ref": "#/$defs/ArtifactRef"
+        },
+        "herb_checks": {
+          "items": {
+            "$ref": "#/$defs/HerbCheckItem"
+          },
+          "maxItems": 40,
+          "title": "Herb Checks",
+          "type": "array"
+        },
+        "patient_risk": {
+          "$ref": "#/$defs/CheckResult"
+        },
+        "problems": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Problems",
+          "type": "array"
+        },
+        "recommendation": {
+          "enum": [
+            "no_objection",
+            "revise_candidate",
+            "need_patient_input",
+            "insufficient_evidence"
+          ],
+          "title": "Recommendation",
+          "type": "string"
+        },
+        "required_actions": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Required Actions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "formula_ref",
+        "candidate_id",
+        "candidate_sha256",
+        "recommendation",
+        "clinical_review",
+        "herb_checks",
+        "compatibility",
+        "patient_risk",
+        "problems",
+        "required_actions"
+      ],
+      "title": "HerbPayload",
+      "type": "object"
+    },
+    "LiteratureDoseRange": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "maxLength": 1000,
+          "title": "Basis",
+          "type": "string"
+        },
+        "checked_at": {
+          "maxLength": 40,
+          "title": "Checked At",
+          "type": "string"
+        },
+        "kind": {
+          "const": "literature_range",
+          "title": "Kind",
+          "type": "string"
+        },
+        "max": {
+          "exclusiveMinimum": 0,
+          "title": "Max",
+          "type": "number"
+        },
+        "min": {
+          "exclusiveMinimum": 0,
+          "title": "Min",
+          "type": "number"
+        },
+        "preparation": {
+          "maxLength": 500,
+          "title": "Preparation",
+          "type": "string"
+        },
+        "quote": {
+          "maxLength": 2000,
+          "title": "Quote",
+          "type": "string"
+        },
+        "source": {
+          "maxLength": 1000,
+          "title": "Source",
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 40,
+          "title": "Unit",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2000,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "unit",
+        "kind",
+        "basis",
+        "preparation",
+        "source",
+        "url",
+        "quote",
+        "checked_at"
+      ],
+      "title": "LiteratureDoseRange",
+      "type": "object"
+    },
+    "OrchestratorDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "dispatch_current",
+            "advance",
+            "pause",
+            "retry_current",
+            "apply_review_repair",
+            "finalize"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "current_stage": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb",
+            "reviewer"
+          ],
+          "title": "Current Stage",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 60,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "goal_text": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Goal Text"
+        },
+        "input_artifact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Input Artifact Ids",
+          "type": "array"
+        },
+        "issue_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Issue Ids",
+          "type": "array"
+        },
+        "purpose": {
+          "anyOf": [
+            {
+              "enum": [
+                "initial",
+                "evidence_recovery",
+                "resolve_conflict",
+                "repair"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Purpose"
+        },
+        "question_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Question Ids",
+          "type": "array"
+        },
+        "reason_code": {
+          "enum": [
+            "initial_analysis",
+            "upstream_ready",
+            "evidence_gap",
+            "expert_conflict",
+            "review_repair",
+            "patient_gap",
+            "goal_satisfied",
+            "limited_evidence"
+          ],
+          "title": "Reason Code",
+          "type": "string"
+        },
+        "repair_ticket_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Repair Ticket Id"
+        }
+      },
+      "required": [
+        "current_stage",
+        "action",
+        "purpose",
+        "goal_text",
+        "input_artifact_ids",
+        "evidence_ids",
+        "issue_ids",
+        "question_ids",
+        "repair_ticket_id",
+        "reason_code"
+      ],
+      "title": "OrchestratorDecision",
+      "type": "object"
+    },
+    "PendingQuestion": {
+      "additionalProperties": false,
+      "properties": {
+        "answer_message_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Answer Message Ids",
+          "type": "array"
+        },
+        "asked_message_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Asked Message Id"
+        },
+        "category": {
+          "enum": [
+            "identity",
+            "episode",
+            "symptom",
+            "safety",
+            "optional"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "dedup_key": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Dedup Key",
+          "type": "string"
+        },
+        "episode_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Episode Id"
+        },
+        "necessity": {
+          "enum": [
+            "mandatory",
+            "optional"
+          ],
+          "title": "Necessity",
+          "type": "string"
+        },
+        "proposed_by": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb",
+            "reviewer",
+            "workflow"
+          ],
+          "title": "Proposed By",
+          "type": "string"
+        },
+        "question_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Question Id",
+          "type": "string"
+        },
+        "question_text": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Question Text",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 500,
+          "title": "Reason",
+          "type": "string"
+        },
+        "related_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Related Fact Ids",
+          "type": "array"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "source_artifact_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Artifact Id"
+        },
+        "source_review_attempt_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Review Attempt Id"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "answered",
+            "negative",
+            "unknown",
+            "partial",
+            "superseded"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "subject": {
+          "maxLength": 80,
+          "title": "Subject",
+          "type": "string"
+        },
+        "thread_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Thread Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question_text",
+        "category",
+        "necessity",
+        "related_fact_ids",
+        "reason",
+        "proposed_by",
+        "question_id",
+        "run_id",
+        "thread_id",
+        "subject",
+        "episode_id",
+        "scope_sha256",
+        "dedup_key",
+        "status",
+        "source_artifact_id",
+        "source_review_attempt_id",
+        "asked_message_id",
+        "answer_message_ids",
+        "created_at"
+      ],
+      "title": "PendingQuestion",
+      "type": "object"
+    },
+    "PrescriptionReference": {
+      "additionalProperties": false,
+      "properties": {
+        "approved": {
+          "const": false,
+          "default": false,
+          "title": "Approved",
+          "type": "boolean"
+        },
+        "dose_notice": {
+          "default": "",
+          "maxLength": 1000,
+          "title": "Dose Notice",
+          "type": "string"
+        },
+        "herbs": {
+          "items": {
+            "$ref": "#/$defs/ReferenceHerb"
+          },
+          "maxItems": 40,
+          "title": "Herbs",
+          "type": "array"
+        },
+        "indication": {
+          "default": "",
+          "maxLength": 2000,
+          "title": "Indication",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "title": "Name",
+          "type": "string"
+        },
+        "rationale": {
+          "maxLength": 3000,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "safety_warnings": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Safety Warnings",
+          "type": "array"
+        },
+        "source": {
+          "maxLength": 1000,
+          "title": "Source",
+          "type": "string"
+        },
+        "uncertainties": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Uncertainties",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "rationale",
+        "uncertainties",
+        "safety_warnings",
+        "herbs"
+      ],
+      "title": "PrescriptionReference",
+      "type": "object"
+    },
+    "QuestionProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "enum": [
+            "identity",
+            "episode",
+            "symptom",
+            "safety",
+            "optional"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "necessity": {
+          "enum": [
+            "mandatory",
+            "optional"
+          ],
+          "title": "Necessity",
+          "type": "string"
+        },
+        "proposed_by": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb",
+            "reviewer",
+            "workflow"
+          ],
+          "title": "Proposed By",
+          "type": "string"
+        },
+        "question_text": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Question Text",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 500,
+          "title": "Reason",
+          "type": "string"
+        },
+        "related_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Related Fact Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "question_text",
+        "category",
+        "necessity",
+        "related_fact_ids",
+        "reason",
+        "proposed_by"
+      ],
+      "title": "QuestionProposal",
+      "type": "object"
+    },
+    "ReadArtifactArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_refs": {
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Artifact Refs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "artifact_refs"
+      ],
+      "title": "ReadArtifactArgs",
+      "type": "object"
+    },
+    "ReadEvidenceArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Evidence Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "evidence_ids"
+      ],
+      "title": "ReadEvidenceArgs",
+      "type": "object"
+    },
+    "ReferenceHerb": {
+      "additionalProperties": false,
+      "properties": {
+        "cautions": {
+          "default": "",
+          "maxLength": 1500,
+          "title": "Cautions",
+          "type": "string"
+        },
+        "dosage": {
+          "$ref": "#/$defs/Dosage"
+        },
+        "effect": {
+          "default": "",
+          "maxLength": 1500,
+          "title": "Effect",
+          "type": "string"
+        },
+        "herb_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Herb Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "title": "Name",
+          "type": "string"
+        },
+        "preparation": {
+          "maxLength": 500,
+          "title": "Preparation",
+          "type": "string"
+        },
+        "reference_dose": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiteratureDoseRange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "source_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Source Ids",
+          "type": "array"
+        },
+        "verification_status": {
+          "enum": [
+            "unverified",
+            "verified",
+            "rejected"
+          ],
+          "title": "Verification Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "herb_id",
+        "name",
+        "preparation",
+        "verification_status",
+        "dosage"
+      ],
+      "title": "ReferenceHerb",
+      "type": "object"
+    },
+    "ReleaseCapabilities": {
+      "additionalProperties": false,
+      "properties": {
+        "show_assessment": {
+          "title": "Show Assessment",
+          "type": "boolean"
+        },
+        "show_formula_reference": {
+          "title": "Show Formula Reference",
+          "type": "boolean"
+        },
+        "show_personal_plan": {
+          "title": "Show Personal Plan",
+          "type": "boolean"
+        },
+        "show_verified_dosage": {
+          "title": "Show Verified Dosage",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "show_assessment",
+        "show_formula_reference",
+        "show_verified_dosage",
+        "show_personal_plan"
+      ],
+      "title": "ReleaseCapabilities",
+      "type": "object"
+    },
+    "ReleasePermit": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptance_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Acceptance Id",
+          "type": "string"
+        },
+        "answer_candidate_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Answer Candidate Id",
+          "type": "string"
+        },
+        "artifact_manifest_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Artifact Manifest Sha256",
+          "type": "string"
+        },
+        "candidate_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Id"
+        },
+        "candidate_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Sha256"
+        },
+        "capabilities": {
+          "$ref": "#/$defs/ReleaseCapabilities"
+        },
+        "consumed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Consumed At"
+        },
+        "draft_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Draft Sha256",
+          "type": "string"
+        },
+        "evidence_manifest_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Evidence Manifest Sha256",
+          "type": "string"
+        },
+        "issued_at": {
+          "title": "Issued At",
+          "type": "string"
+        },
+        "package_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Package Sha256",
+          "type": "string"
+        },
+        "permit_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Permit Id",
+          "type": "string"
+        },
+        "policy_version": {
+          "const": "sequential_review_v1",
+          "default": "sequential_review_v1",
+          "title": "Policy Version",
+          "type": "string"
+        },
+        "release_status": {
+          "enum": [
+            "complete",
+            "limited",
+            "awaiting_input",
+            "blocked_notice"
+          ],
+          "title": "Release Status",
+          "type": "string"
+        },
+        "result_kind": {
+          "enum": [
+            "knowledge",
+            "clinical_analysis",
+            "formula_reference",
+            "clarification",
+            "risk_notice",
+            "requirements"
+          ],
+          "title": "Result Kind",
+          "type": "string"
+        },
+        "review_attempt_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Review Attempt Id",
+          "type": "string"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "issued",
+            "consumed",
+            "invalidated"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "permit_id",
+        "run_id",
+        "acceptance_id",
+        "answer_candidate_id",
+        "review_attempt_id",
+        "package_sha256",
+        "scope_sha256",
+        "draft_sha256",
+        "candidate_id",
+        "candidate_sha256",
+        "artifact_manifest_sha256",
+        "evidence_manifest_sha256",
+        "result_kind",
+        "release_status",
+        "capabilities",
+        "status",
+        "issued_at",
+        "consumed_at"
+      ],
+      "title": "ReleasePermit",
+      "type": "object"
+    },
+    "RepairTicket": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptance_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Acceptance Id",
+          "type": "string"
+        },
+        "closed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Closed At"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "invalidated_artifact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Invalidated Artifact Ids",
+          "type": "array"
+        },
+        "invalidated_candidate_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Invalidated Candidate Ids",
+          "type": "array"
+        },
+        "issue_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "title": "Issue Ids",
+          "type": "array"
+        },
+        "prior_draft_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Prior Draft Id",
+          "type": "string"
+        },
+        "repair_round": {
+          "maximum": 2,
+          "minimum": 1,
+          "title": "Repair Round",
+          "type": "integer"
+        },
+        "repair_ticket_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Repair Ticket Id",
+          "type": "string"
+        },
+        "required_changes": {
+          "items": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Required Changes",
+          "type": "array"
+        },
+        "resume_stage": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb",
+            "reviewer"
+          ],
+          "title": "Resume Stage",
+          "type": "string"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "source_review_attempt_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Review Attempt Id"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "executing",
+            "awaiting_recheck",
+            "closed",
+            "exhausted"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "target_stage": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb",
+            "synthesis"
+          ],
+          "title": "Target Stage",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repair_ticket_id",
+        "run_id",
+        "acceptance_id",
+        "repair_round",
+        "source_review_attempt_id",
+        "issue_ids",
+        "target_stage",
+        "resume_stage",
+        "required_changes",
+        "invalidated_artifact_ids",
+        "invalidated_candidate_ids",
+        "prior_draft_id",
+        "scope_sha256",
+        "status",
+        "created_at",
+        "closed_at"
+      ],
+      "title": "RepairTicket",
+      "type": "object"
+    },
+    "ReviewAttempt": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_index": {
+          "minimum": 1,
+          "title": "Attempt Index",
+          "type": "integer"
+        },
+        "candidate_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Sha256"
+        },
+        "dispatch_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dispatch Id"
+        },
+        "draft_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Draft Sha256",
+          "type": "string"
+        },
+        "execution_status": {
+          "enum": [
+            "running",
+            "completed",
+            "unavailable",
+            "invalid_output",
+            "cancelled"
+          ],
+          "title": "Execution Status",
+          "type": "string"
+        },
+        "failure_code": {
+          "anyOf": [
+            {
+              "enum": [
+                "provider_unavailable",
+                "invalid_review_output",
+                "review_timeout",
+                "budget_exceeded",
+                "cancelled"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Failure Code"
+        },
+        "finding_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Finding Ids",
+          "type": "array"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        },
+        "model_output": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewModelOutput"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "package_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Package Id",
+          "type": "string"
+        },
+        "package_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Package Sha256",
+          "type": "string"
+        },
+        "review_attempt_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Review Attempt Id",
+          "type": "string"
+        },
+        "review_mode": {
+          "enum": [
+            "agent",
+            "deterministic_template"
+          ],
+          "title": "Review Mode",
+          "type": "string"
+        },
+        "reviewer_role": {
+          "anyOf": [
+            {
+              "const": "reviewer",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reviewer Role"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "stage_index": {
+          "anyOf": [
+            {
+              "const": 4,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stage Index"
+        },
+        "started_at": {
+          "title": "Started At",
+          "type": "string"
+        },
+        "tool_observation_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Tool Observation Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "review_attempt_id",
+        "package_id",
+        "run_id",
+        "dispatch_id",
+        "stage_index",
+        "attempt_index",
+        "package_sha256",
+        "draft_sha256",
+        "scope_sha256",
+        "candidate_sha256",
+        "review_mode",
+        "reviewer_role",
+        "execution_status",
+        "model_output",
+        "finding_ids",
+        "tool_observation_ids",
+        "failure_code",
+        "started_at",
+        "finished_at"
+      ],
+      "title": "ReviewAttempt",
+      "type": "object"
+    },
+    "ReviewFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "blocks_release": {
+          "title": "Blocks Release",
+          "type": "boolean"
+        },
+        "code": {
+          "enum": [
+            "scope_mismatch",
+            "unauthorized_source",
+            "stale_scope",
+            "stale_evidence",
+            "fabricated_fact",
+            "negation_misread",
+            "citation_not_found",
+            "citation_not_supporting",
+            "claim_coverage_missing",
+            "assessment_conflict",
+            "composition_mismatch",
+            "unsupported_selection",
+            "known_allergy",
+            "compatibility_conflict",
+            "known_special_risk",
+            "dose_source_missing",
+            "dose_source_mismatch",
+            "unsafe_dose_statement",
+            "artifact_version_mismatch",
+            "candidate_hash_mismatch",
+            "safety_warning_omitted",
+            "summary_distortion",
+            "required_patient_input",
+            "goal_not_answered",
+            "optional_information_unknown",
+            "reference_dose_unavailable"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "criterion": {
+          "enum": [
+            "scope_integrity",
+            "fact_fidelity",
+            "evidence_integrity",
+            "clinical_consistency",
+            "formula_provenance",
+            "herb_safety",
+            "dosage_integrity",
+            "cross_artifact_consistency",
+            "answer_fidelity",
+            "goal_completion"
+          ],
+          "title": "Criterion",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 1500,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Fact Ids",
+          "type": "array"
+        },
+        "field_path": {
+          "maxLength": 300,
+          "pattern": "^(?:/.*)?$",
+          "title": "Field Path",
+          "type": "string"
+        },
+        "finding_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Finding Id",
+          "type": "string"
+        },
+        "first_seen_attempt_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "First Seen Attempt Id"
+        },
+        "last_seen_attempt_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Seen Attempt Id"
+        },
+        "origin": {
+          "enum": [
+            "deterministic",
+            "reviewer"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "repairability": {
+          "enum": [
+            "repairable",
+            "patient_input",
+            "nonrepairable"
+          ],
+          "title": "Repairability",
+          "type": "string"
+        },
+        "required_change": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Required Change",
+          "type": "string"
+        },
+        "resolution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FindingResolution"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolved_by_attempt_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resolved By Attempt Id"
+        },
+        "responsible_stage": {
+          "enum": [
+            "workflow",
+            "bianzheng",
+            "formula",
+            "herb",
+            "synthesis"
+          ],
+          "title": "Responsible Stage",
+          "type": "string"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "error",
+            "warning",
+            "info"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "resolved",
+            "superseded"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "target_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Target Id",
+          "type": "string"
+        },
+        "target_kind": {
+          "enum": [
+            "scope",
+            "fact",
+            "evidence",
+            "artifact",
+            "candidate",
+            "draft",
+            "inquiry"
+          ],
+          "title": "Target Kind",
+          "type": "string"
+        },
+        "target_revision": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target Revision"
+        }
+      },
+      "required": [
+        "criterion",
+        "code",
+        "severity",
+        "target_kind",
+        "target_id",
+        "target_revision",
+        "field_path",
+        "description",
+        "fact_ids",
+        "evidence_ids",
+        "responsible_stage",
+        "repairability",
+        "required_change",
+        "finding_id",
+        "run_id",
+        "first_seen_attempt_id",
+        "last_seen_attempt_id",
+        "origin",
+        "blocks_release",
+        "status",
+        "resolved_by_attempt_id",
+        "resolution"
+      ],
+      "title": "ReviewFinding",
+      "type": "object"
+    },
+    "ReviewModelOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "criteria": {
+          "items": {
+            "$ref": "#/$defs/CriterionAssessment"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Criteria",
+          "type": "array"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/FindingProposal"
+          },
+          "maxItems": 30,
+          "title": "Findings",
+          "type": "array"
+        },
+        "question_proposals": {
+          "items": {
+            "$ref": "#/$defs/QuestionProposal"
+          },
+          "maxItems": 3,
+          "title": "Question Proposals",
+          "type": "array"
+        },
+        "resolution_evidence": {
+          "items": {
+            "$ref": "#/$defs/FindingResolution"
+          },
+          "maxItems": 50,
+          "title": "Resolution Evidence",
+          "type": "array"
+        },
+        "resolved_finding_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Resolved Finding Ids",
+          "type": "array"
+        },
+        "summary": {
+          "maxLength": 1500,
+          "title": "Summary",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "pass",
+            "revise",
+            "needs_input",
+            "reject"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "verdict",
+        "summary",
+        "criteria",
+        "findings",
+        "resolved_finding_ids",
+        "resolution_evidence",
+        "question_proposals"
+      ],
+      "title": "ReviewModelOutput",
+      "type": "object"
+    },
+    "ReviewPackage": {
+      "additionalProperties": false,
+      "properties": {
+        "architecture_version": {
+          "const": "workflow_sequential_agents_v1",
+          "default": "workflow_sequential_agents_v1",
+          "title": "Architecture Version",
+          "type": "string"
+        },
+        "artifacts": {
+          "items": {
+            "$ref": "#/$defs/ExpertArtifact"
+          },
+          "maxItems": 20,
+          "title": "Artifacts",
+          "type": "array"
+        },
+        "candidate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CandidateEnvelope"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "draft": {
+          "$ref": "#/$defs/AnswerDraft"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/EvidenceRecord"
+          },
+          "maxItems": 128,
+          "title": "Evidence",
+          "type": "array"
+        },
+        "facts": {
+          "items": {
+            "$ref": "#/$defs/FactRecord"
+          },
+          "maxItems": 256,
+          "title": "Facts",
+          "type": "array"
+        },
+        "goal": {
+          "$ref": "#/$defs/ConsultationGoal"
+        },
+        "hash_schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Hash Schema Version",
+          "type": "integer"
+        },
+        "open_findings": {
+          "items": {
+            "$ref": "#/$defs/ReviewFinding"
+          },
+          "maxItems": 50,
+          "title": "Open Findings",
+          "type": "array"
+        },
+        "original_query": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Original Query",
+          "type": "string"
+        },
+        "package_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Package Id",
+          "type": "string"
+        },
+        "package_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Package Sha256",
+          "type": "string"
+        },
+        "pending_questions": {
+          "items": {
+            "$ref": "#/$defs/PendingQuestion"
+          },
+          "maxItems": 30,
+          "title": "Pending Questions",
+          "type": "array"
+        },
+        "plan_fingerprint_version": {
+          "const": "legacy_v1",
+          "default": "legacy_v1",
+          "title": "Plan Fingerprint Version",
+          "type": "string"
+        },
+        "policy_version": {
+          "const": "sequential_review_v1",
+          "default": "sequential_review_v1",
+          "title": "Policy Version",
+          "type": "string"
+        },
+        "precheck_results": {
+          "items": {
+            "$ref": "#/$defs/GateCheck"
+          },
+          "maxItems": 40,
+          "title": "Precheck Results",
+          "type": "array"
+        },
+        "required_criteria": {
+          "items": {
+            "enum": [
+              "scope_integrity",
+              "fact_fidelity",
+              "evidence_integrity",
+              "clinical_consistency",
+              "formula_provenance",
+              "herb_safety",
+              "dosage_integrity",
+              "cross_artifact_consistency",
+              "answer_fidelity",
+              "goal_completion"
+            ],
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Required Criteria",
+          "type": "array"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/$defs/ScopeSnapshot"
+        },
+        "workflow_cursor": {
+          "$ref": "#/$defs/WorkflowCursor"
+        }
+      },
+      "required": [
+        "package_id",
+        "run_id",
+        "original_query",
+        "goal",
+        "workflow_cursor",
+        "scope",
+        "facts",
+        "pending_questions",
+        "artifacts",
+        "evidence",
+        "candidate",
+        "draft",
+        "precheck_results",
+        "open_findings",
+        "required_criteria",
+        "package_sha256",
+        "created_at"
+      ],
+      "title": "ReviewPackage",
+      "type": "object"
+    },
+    "RunEnvelope": {
+      "additionalProperties": false,
+      "properties": {
+        "architecture_version": {
+          "const": "workflow_sequential_agents_v1",
+          "default": "workflow_sequential_agents_v1",
+          "title": "Architecture Version",
+          "type": "string"
+        },
+        "hash_schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Hash Schema Version",
+          "type": "integer"
+        },
+        "original_query": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Original Query",
+          "type": "string"
+        },
+        "plan_fingerprint_version": {
+          "const": "legacy_v1",
+          "default": "legacy_v1",
+          "title": "Plan Fingerprint Version",
+          "type": "string"
+        },
+        "policy_version": {
+          "const": "sequential_review_v1",
+          "default": "sequential_review_v1",
+          "title": "Policy Version",
+          "type": "string"
+        },
+        "result_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "knowledge",
+                "clinical_analysis",
+                "formula_reference",
+                "clarification",
+                "risk_notice",
+                "requirements"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Result Kind"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/$defs/ScopeSnapshot"
+        },
+        "selected_upload_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Selected Upload Ids",
+          "type": "array"
+        },
+        "source_message_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Source Message Id",
+          "type": "string"
+        },
+        "started_at": {
+          "title": "Started At",
+          "type": "string"
+        },
+        "thread_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Thread Id",
+          "type": "string"
+        },
+        "user_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "User Id",
+          "type": "string"
+        },
+        "workflow_cursor": {
+          "$ref": "#/$defs/WorkflowCursor"
+        },
+        "workflow_phase": {
+          "enum": [
+            "preparing",
+            "routing",
+            "consulting",
+            "drafting",
+            "verifying",
+            "repairing",
+            "awaiting_commit",
+            "terminal"
+          ],
+          "title": "Workflow Phase",
+          "type": "string"
+        }
+      },
+      "required": [
+        "workflow_cursor",
+        "run_id",
+        "thread_id",
+        "user_id",
+        "source_message_id",
+        "original_query",
+        "selected_upload_ids",
+        "workflow_phase",
+        "result_kind",
+        "started_at",
+        "scope"
+      ],
+      "title": "RunEnvelope",
+      "type": "object"
+    },
+    "ScopeSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "episode_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Episode Id"
+        },
+        "episode_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Episode Version"
+        },
+        "facts_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Facts Sha256",
+          "type": "string"
+        },
+        "identity_mode": {
+          "enum": [
+            "clinical",
+            "knowledge",
+            "unresolved"
+          ],
+          "title": "Identity Mode",
+          "type": "string"
+        },
+        "inquiry_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Inquiry Sha256",
+          "type": "string"
+        },
+        "profile_revision": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Profile Revision"
+        },
+        "profile_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Profile Sha256"
+        },
+        "safety_state_version": {
+          "minimum": 0,
+          "title": "Safety State Version",
+          "type": "integer"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "subject": {
+          "maxLength": 80,
+          "title": "Subject",
+          "type": "string"
+        },
+        "subject_confirmed": {
+          "title": "Subject Confirmed",
+          "type": "boolean"
+        },
+        "subject_epoch": {
+          "minimum": 0,
+          "title": "Subject Epoch",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "identity_mode",
+        "subject",
+        "subject_confirmed",
+        "subject_epoch",
+        "episode_id",
+        "episode_version",
+        "safety_state_version",
+        "profile_revision",
+        "profile_sha256",
+        "facts_sha256",
+        "inquiry_sha256",
+        "scope_sha256"
+      ],
+      "title": "ScopeSnapshot",
+      "type": "object"
+    },
+    "SourceRevisionRef": {
+      "additionalProperties": false,
+      "properties": {
+        "revision_id": {
+          "maxLength": 200,
+          "title": "Revision Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "source_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "revision_id",
+        "sha256"
+      ],
+      "title": "SourceRevisionRef",
+      "type": "object"
+    },
+    "StageCompletion": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "completed_at": {
+          "title": "Completed At",
+          "type": "string"
+        },
+        "dispatch_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "lifecycle": {
+          "enum": [
+            "active",
+            "invalidated"
+          ],
+          "title": "Lifecycle",
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "completed",
+            "no_candidate",
+            "insufficient_evidence",
+            "passed",
+            "revise",
+            "needs_input",
+            "rejected"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "review_attempt_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Review Attempt Id"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb",
+            "reviewer"
+          ],
+          "title": "Stage",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "stage",
+        "artifact_ref",
+        "review_attempt_id",
+        "outcome",
+        "lifecycle",
+        "scope_sha256",
+        "completed_at"
+      ],
+      "title": "StageCompletion",
+      "type": "object"
+    },
+    "StageInvocation": {
+      "additionalProperties": false,
+      "properties": {
+        "decision_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Decision Id",
+          "type": "string"
+        },
+        "dispatch_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "expert_task_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expert Task Id"
+        },
+        "repair_round": {
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Repair Round",
+          "type": "integer"
+        },
+        "review_attempt_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Review Attempt Id"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb",
+            "reviewer"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "stage_index": {
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Stage Index",
+          "type": "integer"
+        },
+        "started_at": {
+          "title": "Started At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "run_id",
+        "stage",
+        "stage_index",
+        "decision_id",
+        "scope_sha256",
+        "expert_task_id",
+        "review_attempt_id",
+        "repair_round",
+        "started_at"
+      ],
+      "title": "StageInvocation",
+      "type": "object"
+    },
+    "StageTransition": {
+      "additionalProperties": false,
+      "properties": {
+        "completed_dispatch_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Completed Dispatch Id",
+          "type": "string"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "from_stage": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb",
+            "reviewer"
+          ],
+          "title": "From Stage",
+          "type": "string"
+        },
+        "policy_version": {
+          "const": "sequential_review_v1",
+          "default": "sequential_review_v1",
+          "title": "Policy Version",
+          "type": "string"
+        },
+        "repair_ticket_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Repair Ticket Id"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "to_stage": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb",
+            "reviewer",
+            "finished"
+          ],
+          "title": "To Stage",
+          "type": "string"
+        },
+        "transition_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Transition Id",
+          "type": "string"
+        },
+        "trigger": {
+          "enum": [
+            "normal_advance",
+            "review_repair",
+            "final_release"
+          ],
+          "title": "Trigger",
+          "type": "string"
+        }
+      },
+      "required": [
+        "transition_id",
+        "run_id",
+        "from_stage",
+        "to_stage",
+        "trigger",
+        "completed_dispatch_id",
+        "repair_ticket_id",
+        "scope_sha256",
+        "created_at"
+      ],
+      "title": "StageTransition",
+      "type": "object"
+    },
+    "ToolObservation": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb",
+            "reviewer"
+          ],
+          "title": "Actor",
+          "type": "string"
+        },
+        "arguments_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Arguments Sha256",
+          "type": "string"
+        },
+        "duration_ms": {
+          "minimum": 0,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "observation_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Observation Id",
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "success",
+            "no_match",
+            "denied",
+            "timeout",
+            "invalid_arguments",
+            "dependency_unavailable",
+            "repeat_limit"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "result_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Result Sha256"
+        },
+        "review_attempt_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Review Attempt Id"
+        },
+        "run_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "started_at": {
+          "title": "Started At",
+          "type": "string"
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Task Id"
+        },
+        "tool_name": {
+          "maxLength": 80,
+          "title": "Tool Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "observation_id",
+        "run_id",
+        "task_id",
+        "review_attempt_id",
+        "actor",
+        "tool_name",
+        "arguments_sha256",
+        "outcome",
+        "evidence_ids",
+        "result_sha256",
+        "started_at",
+        "duration_ms"
+      ],
+      "title": "ToolObservation",
+      "type": "object"
+    },
+    "VerifyCandidateArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "candidate_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Candidate Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "candidate_sha256"
+      ],
+      "title": "VerifyCandidateArgs",
+      "type": "object"
+    },
+    "VerifyCitationsArgs": {
+      "additionalProperties": false,
+      "properties": {
+        "claim_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Claim Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "claim_ids"
+      ],
+      "title": "VerifyCitationsArgs",
+      "type": "object"
+    },
+    "WorkflowCursor": {
+      "additionalProperties": false,
+      "properties": {
+        "completed_stage_refs": {
+          "items": {
+            "$ref": "#/$defs/StageCompletion"
+          },
+          "maxItems": 12,
+          "title": "Completed Stage Refs",
+          "type": "array"
+        },
+        "current_dispatch_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Dispatch Id"
+        },
+        "current_stage": {
+          "default": "bianzheng",
+          "enum": [
+            "bianzheng",
+            "formula",
+            "herb",
+            "reviewer",
+            "finished"
+          ],
+          "title": "Current Stage",
+          "type": "string"
+        },
+        "repair_round": {
+          "default": 0,
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Repair Round",
+          "type": "integer"
+        },
+        "repair_ticket_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repair Ticket Id"
+        },
+        "scope_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Scope Sha256",
+          "type": "string"
+        },
+        "stage_dispatch_count": {
+          "default": 0,
+          "maximum": 12,
+          "minimum": 0,
+          "title": "Stage Dispatch Count",
+          "type": "integer"
+        },
+        "stage_index": {
+          "default": 1,
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Stage Index",
+          "type": "integer"
+        },
+        "stage_order": {
+          "items": {
+            "enum": [
+              "bianzheng",
+              "formula",
+              "herb",
+              "reviewer"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Stage Order",
+          "type": "array"
+        },
+        "stage_status": {
+          "default": "pending",
+          "enum": [
+            "pending",
+            "running",
+            "completed",
+            "awaiting_input",
+            "failed"
+          ],
+          "title": "Stage Status",
+          "type": "string"
+        },
+        "workflow_definition_id": {
+          "const": "qiwen_sequential_consultation_v1",
+          "default": "qiwen_sequential_consultation_v1",
+          "title": "Workflow Definition Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope_sha256"
+      ],
+      "title": "WorkflowCursor",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "contracts": {
+    "AcceptanceDecision": {
+      "$ref": "#/$defs/AcceptanceDecision"
+    },
+    "AnswerDraft": {
+      "$ref": "#/$defs/AnswerDraft"
+    },
+    "AnswerSection": {
+      "$ref": "#/$defs/AnswerSection"
+    },
+    "ArtifactRef": {
+      "$ref": "#/$defs/ArtifactRef"
+    },
+    "BianzhengPayload": {
+      "$ref": "#/$defs/BianzhengPayload"
+    },
+    "CandidateEnvelope": {
+      "$ref": "#/$defs/CandidateEnvelope"
+    },
+    "CheckResult": {
+      "$ref": "#/$defs/CheckResult"
+    },
+    "ClaimRecord": {
+      "$ref": "#/$defs/ClaimRecord"
+    },
+    "ClinicalBasisItem": {
+      "$ref": "#/$defs/ClinicalBasisItem"
+    },
+    "ClinicalNote": {
+      "$ref": "#/$defs/ClinicalNote"
+    },
+    "CompatibilityView": {
+      "$ref": "#/$defs/CompatibilityView"
+    },
+    "ConsultationGoal": {
+      "$ref": "#/$defs/ConsultationGoal"
+    },
+    "CriterionAssessment": {
+      "$ref": "#/$defs/CriterionAssessment"
+    },
+    "DifferentialItem": {
+      "$ref": "#/$defs/DifferentialItem"
+    },
+    "EvidenceLocator": {
+      "$ref": "#/$defs/EvidenceLocator"
+    },
+    "EvidenceRecord": {
+      "$ref": "#/$defs/EvidenceRecord"
+    },
+    "ExpertArtifact": {
+      "$ref": "#/$defs/ExpertArtifact"
+    },
+    "ExpertTask": {
+      "$ref": "#/$defs/ExpertTask"
+    },
+    "FactRecord": {
+      "$ref": "#/$defs/FactRecord"
+    },
+    "FactSource": {
+      "$ref": "#/$defs/FactSource"
+    },
+    "FindingProposal": {
+      "$ref": "#/$defs/FindingProposal"
+    },
+    "FindingResolution": {
+      "$ref": "#/$defs/FindingResolution"
+    },
+    "FormulaComparisonItem": {
+      "$ref": "#/$defs/FormulaComparisonItem"
+    },
+    "FormulaPayload": {
+      "$ref": "#/$defs/FormulaPayload"
+    },
+    "FrozenPresentation": {
+      "$ref": "#/$defs/FrozenPresentation"
+    },
+    "GateCheck": {
+      "$ref": "#/$defs/GateCheck"
+    },
+    "HandoffContext": {
+      "$ref": "#/$defs/HandoffContext"
+    },
+    "HerbCheckItem": {
+      "$ref": "#/$defs/HerbCheckItem"
+    },
+    "HerbPayload": {
+      "$ref": "#/$defs/HerbPayload"
+    },
+    "LiteratureDoseRange": {
+      "$ref": "#/$defs/LiteratureDoseRange"
+    },
+    "OrchestratorDecision": {
+      "$ref": "#/$defs/OrchestratorDecision"
+    },
+    "PendingQuestion": {
+      "$ref": "#/$defs/PendingQuestion"
+    },
+    "PrescriptionReference": {
+      "$ref": "#/$defs/PrescriptionReference"
+    },
+    "QuestionProposal": {
+      "$ref": "#/$defs/QuestionProposal"
+    },
+    "ReadArtifactArgs": {
+      "$ref": "#/$defs/ReadArtifactArgs"
+    },
+    "ReadEvidenceArgs": {
+      "$ref": "#/$defs/ReadEvidenceArgs"
+    },
+    "ReferenceHerb": {
+      "$ref": "#/$defs/ReferenceHerb"
+    },
+    "ReleaseCapabilities": {
+      "$ref": "#/$defs/ReleaseCapabilities"
+    },
+    "ReleasePermit": {
+      "$ref": "#/$defs/ReleasePermit"
+    },
+    "RepairTicket": {
+      "$ref": "#/$defs/RepairTicket"
+    },
+    "ReviewAttempt": {
+      "$ref": "#/$defs/ReviewAttempt"
+    },
+    "ReviewFinding": {
+      "$ref": "#/$defs/ReviewFinding"
+    },
+    "ReviewModelOutput": {
+      "$ref": "#/$defs/ReviewModelOutput"
+    },
+    "ReviewPackage": {
+      "$ref": "#/$defs/ReviewPackage"
+    },
+    "RunEnvelope": {
+      "$ref": "#/$defs/RunEnvelope"
+    },
+    "ScopeSnapshot": {
+      "$ref": "#/$defs/ScopeSnapshot"
+    },
+    "SourceRevisionRef": {
+      "$ref": "#/$defs/SourceRevisionRef"
+    },
+    "StageCompletion": {
+      "$ref": "#/$defs/StageCompletion"
+    },
+    "StageInvocation": {
+      "$ref": "#/$defs/StageInvocation"
+    },
+    "StageTransition": {
+      "$ref": "#/$defs/StageTransition"
+    },
+    "ToolObservation": {
+      "$ref": "#/$defs/ToolObservation"
+    },
+    "VerifyCandidateArgs": {
+      "$ref": "#/$defs/VerifyCandidateArgs"
+    },
+    "VerifyCitationsArgs": {
+      "$ref": "#/$defs/VerifyCitationsArgs"
+    },
+    "WorkflowCursor": {
+      "$ref": "#/$defs/WorkflowCursor"
+    }
+  },
+  "review_tools": {
+    "read_review_artifact": {
+      "$ref": "#/$defs/ReadArtifactArgs"
+    },
+    "read_review_evidence": {
+      "$ref": "#/$defs/ReadEvidenceArgs"
+    },
+    "verify_review_candidate": {
+      "$ref": "#/$defs/VerifyCandidateArgs"
+    },
+    "verify_review_citations": {
+      "$ref": "#/$defs/VerifyCitationsArgs"
+    }
+  },
+  "title": "QiWen sequential workflow v1"
+}

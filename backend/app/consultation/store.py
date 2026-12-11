@@ -77,7 +77,7 @@ def owned(db, run_id, user_id=None):
 
 
 def append_decision(run_id, kind, value: Contract | dict, record_id=None):
-    if kind not in {"orchestrator", "stage_dispatch", "stage_transition", "acceptance", "repair"}:
+    if kind not in {"workflow_dispatch", "stage_dispatch", "stage_transition", "acceptance", "repair"}:
         raise ValueError("Unknown decision kind")
     data = value.model_dump() if isinstance(value, Contract) else value
     with connection() as db:

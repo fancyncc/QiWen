@@ -69,9 +69,6 @@ def test_cancel_ownership_model_cleanup_no_memory_or_success(monkeypatch, blocke
         payload = json.loads(request.content)
         role = payload["model"]
         received.append(role)
-        if role == "orchestrator":
-            from test_model import orchestrator_decision
-            return output(json.dumps(orchestrator_decision(payload)))
         if role == blocked_role:
             return httpx.Response(200, stream=SlowBody())
         return output(json.dumps({"decision": "allow", "risk_categories": [], "reason": "stub", "required_questions": []})
@@ -309,15 +306,13 @@ def test_restart_recovers_interrupted_run():
         assert client.get(f"/api/threads/{thread}/messages", headers=auth(token)).json()[-1]["intent_type"] == "cancelled"
 
 
-def test_successful_provider_pipeline_persists_role_node_usage(monkeypatch):
+@pytest.mark.parametrize("protocol", ["native", "json"])
+def test_successful_provider_pipeline_persists_role_node_usage(monkeypatch, protocol):
     received = []
-    def handler(request):
+    def native_reply(request):
         payload = json.loads(request.content)
         role = payload["model"]
         received.append(role)
-        if role == "orchestrator":
-            from test_model import orchestrator_decision
-            return output(json.dumps(orchestrator_decision(payload)), {"prompt_tokens": 12, "completion_tokens": 3})
         if role == "reviewer":
             from app.consultation.contracts import ReviewPackage
             package = ReviewPackage.model_validate_json(one("SELECT package_json FROM review_packages ORDER BY rowid DESC LIMIT 1")["package_json"])
@@ -358,7 +353,31 @@ def test_successful_provider_pipeline_persists_role_node_usage(monkeypatch):
         else:
             content = json.dumps(replies[role]) if role in replies else "资料不足，不作确诊。"
         return output(content, {"prompt_tokens": 12, "completion_tokens": 3})
+    def handler(request):
+        payload = json.loads(request.content)
+        system = payload["messages"][0]["content"]
+        structured = protocol == "json" and ("当前使用 JSON 工具决策协议" in system or "每轮仅返回JSON" in system)
+        if not structured:
+            return native_reply(request)
+        # Serve the same synthetic specialist decisions through the JSON wire protocol.
+        from types import SimpleNamespace
+        if payload["model"] == "reviewer":
+            if "tool:\n" in payload["messages"][-1]["content"]:
+                payload["messages"].append({"role": "tool", "content": "synthetic observation"})
+        else:
+            payload["messages"] = [payload["messages"][0], *json.loads(payload["messages"][-1]["content"])["conversation"]]
+        payload["tools"] = [{}]
+        reply = native_reply(SimpleNamespace(content=json.dumps(payload).encode()))
+        body = json.loads(reply.content)
+        message = body["choices"][0]["message"]
+        if message.get("tool_calls"):
+            call = message["tool_calls"][0]["function"]
+            value = {"tool": call["name"], "arguments": json.loads(call["arguments"]), "final": None}
+        else:
+            value = {"final": json.loads(message["content"])}
+        return output(json.dumps(value), body["usage"])
     configure(monkeypatch, handler)
+    monkeypatch.setattr(model, "TOOL_PROTOCOL", protocol)
     monkeypatch.setenv("QIWEN_MODEL_REVIEWER_CONTEXT_LIMIT", "65536")
     from app import local_ranking
     monkeypatch.setenv("QIWEN_RAG_RERANK_MODE", "cross_encoder")
@@ -374,8 +393,8 @@ def test_successful_provider_pipeline_persists_role_node_usage(monkeypatch):
         assert result.status_code == 200, result.text
         data = result.json()
         calls = data["trace"]["model_calls"]
-        assert {call["role"] for call in calls} == {"safety_preflight", "cross_encoder", "orchestrator", "bianzheng", "formula", "herb", "reviewer"}
-        assert received.count("orchestrator") == 4 and received.count("reviewer") == 2
+        assert {call["role"] for call in calls} == {"safety_preflight", "cross_encoder", "bianzheng", "formula", "herb", "reviewer"}
+        assert "orchestrator" not in received and received.count("reviewer") == 2
         assert sum(call["input_tokens"] or 0 for call in calls) == 12 * len(received)
         assert sum(call["output_tokens"] or 0 for call in calls) == 3 * len(received)
         assert data["trace"]["classics_retrieval"]["final"]["rerank"]["status"] == "success"

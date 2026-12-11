@@ -15,7 +15,8 @@ from ..prescription import fingerprint
 from ..stage_acceptance import StageRejected
 from ..consultation.contracts import *
 from ..consultation import store
-from ..consultation.orchestrator import bundle, start, active_artifacts, artifact_ref, emit, publish_context
+from ..consultation.state import bundle, start, emit, publish_context
+from ..consultation.artifacts import active_artifacts, artifact_ref
 from ..consultation.evidence import register_evidence
 from . import agent
 from .precheck import inspect, finding
@@ -130,7 +131,7 @@ def _release(state, data, package, attempt, *, main):
             db.execute("UPDATE candidates SET status='approved',updated_at=? WHERE id=? AND run_id=? AND kind='plan'",
                        (now(), permit.candidate_id, state["run_id"]))
     publish_context(data)
-    return {"architecture_version": ARCHITECTURE, "policy_version": POLICY, "workflow_mode": "multi", "orchestration": data,
+    return {"architecture_version": ARCHITECTURE, "policy_version": POLICY, "workflow_mode": "multi", "workflow_state": data,
         "response": draft.body_markdown, "consultation_notes": [n.model_dump() for n in draft.presentation_payload.notes],
         "frozen_presentation": draft.presentation_payload.model_dump(), "verification": _public(data, permit, attempt, main=main),
         "plan_candidate_id": permit.candidate_id, "acceptance_id": decision.acceptance_id, "release_permit_id": permit.permit_id}
@@ -272,7 +273,7 @@ def _repair(state, data, package, attempt, blocking):
         "trigger": "review_repair", "repair_round": ticket.repair_round})
     publish_context(data)
     raw_artifacts = {key: value for key, value in state.get("agent_artifacts", {}).items() if key in ORDER and ORDER.index(key) < ranking[target]}
-    return {"orchestration": data, "agent_artifacts": raw_artifacts, "safety_errors": [f["description"] for f in blocking],
+    return {"workflow_state": data, "agent_artifacts": raw_artifacts, "safety_errors": [f["description"] for f in blocking],
         "safety_findings": [], "reviewer_approved": False, "response": "", "consultation_notes": [], "verification": {},
         "plan_candidate_id": data["candidate"]["candidate_id"] if data.get("candidate") else None,
         **({"treatment_plan": {"name": "等待重新比较来源", "herbs": []}, "herb_review": {}} if ranking[target] <= 1 else {})}
@@ -362,11 +363,11 @@ async def execute_review(state):
                 raw = {"questions": [q["question_text"] for q in questions], "followup_reason": report.summary}
                 current.update(intent_type="consult", clarification_stage="reviewer", pending_question="\n".join(raw["questions"]),
                                **pending_inquiry(current, raw, "reviewer"))
-                return {**current, **finish_auxiliary({**current, "orchestration": data})}
+                return {**current, **finish_auxiliary({**current, "workflow_state": data})}
         decision = _decision(current, data, package, attempt, "restrict", template_id="restricted_v1")
         _record_decision(current, data, decision)
         current.update(intent_type="safety_rejected", response=RESTRICTED, consultation_notes=[], safety_errors=["审核验收未通过"])
-        return {**current, **finish_auxiliary({**current, "orchestration": data}, template_id="restricted_v1")}
+        return {**current, **finish_auxiliary({**current, "workflow_state": data}, template_id="restricted_v1")}
     except BaseException as exc:
         if attempt is not None and attempt.execution_status == "running":
             failure = "cancelled" if isinstance(exc, asyncio.CancelledError) else "budget_exceeded" if getattr(model.invocation.get().budget, "exhausted", None) else "invalid_review_output" if isinstance(exc, (model.InvalidModelOutput, ValueError)) else "provider_unavailable"
@@ -383,7 +384,7 @@ async def execute_review(state):
 
 
 def finish_auxiliary(state, template_id=None):
-    initial = start(state) if not state.get("orchestration") else {}
+    initial = start(state) if not state.get("workflow_state") else {}
     current = {**state, **initial}
     data = bundle(current)
     if data["template_used"]:

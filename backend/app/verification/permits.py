@@ -23,7 +23,7 @@ def verify(state, context, db=None):
         with connection() as current:
             return verify(state, context, current)
     context.check()
-    data = state.get("orchestration", {})
+    data = state.get("workflow_state", {})
     if not data.get("permit") or not data.get("draft"):
         reject("missing_stage")
     permit = ReleasePermit.model_validate(data["permit"])
@@ -122,5 +122,5 @@ def consume(db, state, context):
     if permit.candidate_id:
         db.execute("UPDATE candidates SET status='final',updated_at=? WHERE id=? AND run_id=? AND kind='plan'",
                    (now(), permit.candidate_id, state["run_id"]))
-    state["orchestration"]["envelope"]["workflow_phase"] = "terminal"
+    state["workflow_state"]["envelope"]["workflow_phase"] = "terminal"
     return permit

@@ -63,9 +63,6 @@ def test_real_sse_deltas_precede_completion_and_cancel_blocks_late_events(monkey
     def handler(request):
         payload = json.loads(request.content)
         role = payload["model"]
-        if role == "orchestrator":
-            from test_model import orchestrator_decision
-            return output(json.dumps(orchestrator_decision(payload)))
         if role == "safety_preflight":
             return output('{"decision":"allow","risk_categories":[],"reason":"stub","required_questions":[]}')
         assert json.loads(request.content)["stream"] is True

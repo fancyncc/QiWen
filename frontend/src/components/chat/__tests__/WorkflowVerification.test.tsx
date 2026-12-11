@@ -5,9 +5,9 @@ import { workflowProgress } from "@/lib/workflow-events";
 import type { WorkflowPresentation } from "@/lib/types";
 
 describe("四阶段验收展示", () => {
-  it("暂停模板不显示为完整主链验收", () => {
+  it.each(["workflow_sequential_agents_v1", "workflow_sequential_agents_v2"] as const)("%s 暂停模板不显示为完整主链验收", (version) => {
     const flow: WorkflowPresentation = {
-      mode: "multi", architecture_version: "workflow_sequential_agents_v1", intent: "consult", status: "awaiting_input",
+      mode: "multi", architecture_version: version, intent: "consult", status: "awaiting_input",
       compatibility: { status: "not_checked" },
       steps: [
         { stage: "bianzheng", label: "辨证", status: "waiting" },
@@ -28,6 +28,9 @@ describe("四阶段验收展示", () => {
   });
 
   it("返工事件只提取进度元数据", () => {
+    expect(workflowProgress("task.started", { expert: "formula", goal_text: "private task" }))
+      .toEqual({ current_stage: "formula" });
+    expect(workflowProgress("task.started", { expert: "invented" })).toBeNull();
     expect(workflowProgress("repair.started", { repair_round: 1, private_draft: "must-not-enter-state" }))
       .toEqual({ repair_rounds: 1, review_running: false });
     expect(workflowProgress("workflow.stage_changed", { to_stage: "reviewer", response: "private-draft" }))

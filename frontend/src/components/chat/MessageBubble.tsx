@@ -1,4 +1,5 @@
 "use client";
+import { isSequentialWorkflow } from "@/lib/workflow-architecture";
 
 import { useId, useState } from "react";
 import ReactMarkdown from "react-markdown";
@@ -147,7 +148,7 @@ export function MessageBubble({
   const [copied, setCopied] = useState(false);
   const resultId = useId();
   const sections = consultationSections(message);
-  const sequential = message.flow?.architecture_version === "workflow_sequential_agents_v1";
+  const sequential = isSequentialWorkflow(message.flow?.architecture_version);
   const structuredAnswer = Boolean(sequential || sections || message.flow?.mode === "fixed" || message.flow?.status === "awaiting_input"
     || message.flow?.status === "unavailable" || message.flow?.intent === "requirements");
   const displayedContent = consultationPresentation(message);

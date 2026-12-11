@@ -79,6 +79,11 @@ def test_all_formal_queries_run_four_stages_and_consume_one_permit(account, quer
     stages = [json.loads(r["payload_json"])["stage"] for r in all_rows(
         "SELECT payload_json FROM workflow_decisions WHERE run_id=? AND kind='stage_dispatch' ORDER BY record_index", (result["run_id"],))]
     assert stages == ORDER
+    dispatches = [json.loads(r["payload_json"]) for r in all_rows(
+        "SELECT payload_json FROM workflow_decisions WHERE run_id=? AND kind='workflow_dispatch' ORDER BY record_index", (result["run_id"],))]
+    assert [d["current_stage"] for d in dispatches] == ORDER
+    assert all(d["origin"] == "workflow" for d in dispatches)
+    assert one("SELECT COUNT(*) AS n FROM workflow_decisions WHERE run_id=? AND kind='orchestrator'", (result["run_id"],))["n"] == 0
     assert one("SELECT COUNT(*) AS n FROM release_permits WHERE run_id=? AND status='consumed'", (result["run_id"],))["n"] == 1
     assert one("SELECT COUNT(*) AS n FROM run_events WHERE run_id=? AND type='answer.final'", (result["run_id"],))["n"] == 1
     if result["plan_candidate_id"]:
@@ -98,6 +103,18 @@ def test_unknown_patient_pauses_without_fabricating_specialist_completion(accoun
 
 
 def test_reviewed_formula_repair_reexecutes_herb_and_review_in_order(account, monkeypatch):
+    from app.consultation import graph
+    from app.stage_acceptance import StageRejected
+    destination = graph.repair_destination
+    def guarded(state):
+        for field, value in (("repair_ticket_id", "unregistered"), ("status", "closed"),
+                             ("source_review_attempt_id", "unregistered")):
+            changed = copy.deepcopy(state)
+            changed["workflow_state"]["repair_ticket"][field] = value
+            with pytest.raises((ValueError, StageRejected)):
+                destination(changed)
+        return destination(state)
+    monkeypatch.setattr(graph, "repair_destination", guarded)
     calls = []
     async def review(package, state, maximum_steps, maximum_tools):
         calls.append(package)
@@ -123,6 +140,44 @@ def test_reviewed_formula_repair_reexecutes_herb_and_review_in_order(account, mo
     assert calls[0].artifacts[1].artifact_id != calls[1].artifacts[1].artifact_id
     assert calls[0].artifacts[2].artifact_id != calls[1].artifacts[2].artifact_id
     assert one("SELECT COUNT(*) AS n FROM review_findings WHERE run_id=? AND status!='resolved' AND blocks_release=1", (value["run_id"],))["n"] == 0
+
+
+def test_graph_exposes_fixed_expert_edges_without_scheduler_agent():
+    from app import workflow
+    graph = workflow.build_graph().compile().get_graph()
+    assert set(ORDER) <= set(graph.nodes)
+    assert not {"orchestrator", "orchestrator_start", "execute_stage"} & set(graph.nodes)
+    for stage, successor in zip(ORDER[:3], ORDER[1:]):
+        assert {e.target for e in graph.edges if e.source == stage} == {successor, "auxiliary"}
+
+
+@pytest.mark.parametrize("new,old,expected", [(None, None, 12), (None, "8", 8), ("6", "bad", 6)])
+def test_dispatch_budget_alias_and_priority(monkeypatch, new, old, expected):
+    from app.consultation.state import limits
+    for key, value in (("QIWEN_WORKFLOW_MAX_STAGE_DISPATCHES", new), ("QIWEN_ORCHESTRATOR_MAX_STAGE_DISPATCHES", old)):
+        monkeypatch.delenv(key, raising=False)
+        if value is not None:
+            monkeypatch.setenv(key, value)
+    if new is None and old is not None:
+        with pytest.warns(DeprecationWarning):
+            assert limits()["stage_dispatches"] == expected
+    else:
+        assert limits()["stage_dispatches"] == expected
+
+
+@pytest.mark.parametrize("value", ["3", "13", "invalid"])
+def test_invalid_dispatch_budget_fails_without_disclosing_value(monkeypatch, value):
+    from app.consultation.state import limits
+    monkeypatch.setenv("QIWEN_WORKFLOW_MAX_STAGE_DISPATCHES", value)
+    with pytest.raises(RuntimeError, match="^Invalid configuration: QIWEN_WORKFLOW_MAX_STAGE_DISPATCHES$"):
+        limits()
+
+
+def test_retired_orchestrator_cannot_be_enabled_with_model_override(monkeypatch):
+    monkeypatch.setenv("QIWEN_MODEL_ORCHESTRATOR", "must-never-be-called")
+    assert "orchestrator" not in model.ROLES
+    with pytest.raises(ValueError):
+        model.role_config("orchestrator")
 
 
 @pytest.mark.parametrize("target", ["body", "card", "profile"])
@@ -336,7 +391,7 @@ def test_source_change_after_review_cannot_release_stale_candidate(account, monk
     save = main._save_answer
     originals = []
     def changed(run, result, trace):
-        candidate = result["orchestration"].get("candidate")
+        candidate = result["workflow_state"].get("candidate")
         assert candidate is not None
         with connection() as db:
             row = db.execute("SELECT indication FROM formulas WHERE name=?", (candidate["plan"]["name"],)).fetchone()

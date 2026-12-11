@@ -17,7 +17,7 @@ from .config import API_BASE, API_KEY, MODEL_MODE, MODEL_NAME, TOOL_PROTOCOL
 from .prescription import CandidatePlan
 from .run_budget import RunBudget, RunBudgetExceeded
 
-ROLES = ("orchestrator", "inquiry", "knowledge", "safety_preflight", "summary", "profile_extraction", "retrieval_evaluation",
+ROLES = ("inquiry", "knowledge", "safety_preflight", "summary", "profile_extraction", "retrieval_evaluation",
          "query_rewrite", "bianzheng", "formula", "herb", "synthesis", "reviewer")
 
 # In-process test hook only. No HTTP/config switch and no prompt persistence.

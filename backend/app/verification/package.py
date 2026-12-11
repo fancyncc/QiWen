@@ -7,7 +7,7 @@ from uuid import uuid4
 from .. import model
 from ..db import now
 from ..consultation.contracts import *
-from ..consultation.orchestrator import active_artifacts, artifact_ref
+from ..consultation.artifacts import active_artifacts, artifact_ref
 
 
 def artifact_manifest(data):

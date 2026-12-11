@@ -1,28 +1,25 @@
-# 统一工作流实现与验收记录
+# Workflow v2 实现与验收记录
 
-实现日期：2026-12-11。对应架构 `workflow_sequential_agents_v1`，策略 `sequential_review_v1`。
-
-## 复核入口
-
-- [实际执行图、职责和状态边界](agent.md)
-- [四幅审核图与字段字典](workflow_review_packet.md)
-- [实际类型、必填项、枚举、数量和长度约束](unified_workflow_contracts.schema.json)
-- [详细实施计划与模块映射](unified_workflow_implementation_plan.md)
+日期：2026-12-11。新架构 workflow_sequential_agents_v2，定义 qiwen_sequential_consultation_v2，策略 sequential_review_v1。
 
 ## 已实现行为
 
-生产只运行 Query → 辨证 → 方剂 → 本草 → 审核。Orchestrator 在当前阶段准备任务、交接全部前序产物并执行审核批准的后缀返工；代码维护固定后继。三个专业 Agent 保留自主模型/工具循环，审核 Agent 独立读取冻结的产物和证据。空候选与知识问答均实际经过四阶段。
+生产主链为 Query→辨证→方剂→本草→审核，Workflow 代码直接派发并管理边界；Orchestrator 模块、角色和模型请求已移除。保留自主工具循环、冻结审查包、独立审核、程序阻断、有限后缀返工、单次许可和原子发布。历史 v1 消息、包、哈希及派发事件不重写，前端同时识别 v1/v2。
 
-正文、参考卡片与专家说明在审核前生成并冻结。程序门禁和独立审核共同决定发布；草稿、候选、范围、来源或版本变化后旧许可失效。发布许可在最终答复、会话状态和最终事件的同一事务中单次消费，终态运行不能再次签发。暂停和受限模板明确不算完成主链，不公开未审核的临床产物。
+代码拆为 consultation/graph.py、state.py、tasks.py、artifacts.py。派发审计 kind=workflow_dispatch、origin=workflow；内部状态改为 workflow_state，专业输入改为 stage_task。旧模型角色配置不能重新启用调度；新阶段预算配置优先，旧名称仅作弃用别名。
 
-存储采用增量幂等迁移；历史消息及 legacy 候选保留。实际模块划分：调度及产物适配在 `consultation/orchestrator.py`，冻结在 `verification/package.py`，裁定/返工在 `verification/engine.py`，审核工具在 `verification/agent.py`，许可复核/消费在 `verification/permits.py`，持久化统一在 `consultation/store.py`。三个专业子图继续使用 `agents/multi.py`。
+## 当前验证进度
 
-## 验证
+- 首轮后端定向回归：50 passed。
+- 新增边界及原生/JSON协议专项：34 passed。
+- 前端最终全量：20个文件、116项测试通过；TypeScript和ESLint通过。
+- JSON Schema及完整字段索引已导出并通过 --check。
+- 最终完整后端回归：718 passed，1090.87秒（18分10秒）；完整批次零失败。运行使用Mock、BM25、无重排、HF离线、临时业务数据库和无pytest缓存；未调用付费模型。
+- 实际运行 Docker 数据库已通过 SQLite online backup 备份到本机 .data/backups/workflow-v2-before/；两份数据库均 integrity_check=ok，不纳入Git。主库和检查点分别取得一致快照，未暂停生产服务；它们不是跨库原子快照。
+- Docker前后端镜像已构建通过；镜像内后端77个、前端65个源文件与工作区逐文件指纹一致。
+- 新镜像隔离Mock冒烟通过：临床问题及同会话知识问题都实际经过辨证→方剂→本草→审核并返回v2；使用临时数据库，不写入生产数据。
+- 已执行 docker compose up --build -d；实际前后端容器均 healthy，http://127.0.0.1:23000/api/health 与 /chat 均返回200。运行容器内后端77个、前端65个源文件与工作区逐文件指纹一致。
 
-后端采用全量批次、失败用例复测及最终专项组合验证：全量批次 705 项中 704 项通过，唯一失败是仍断言旧架构行为版本的测试；更新为新架构版本后，该用例已单独复测通过。最终顺序工作流专项 24/24 通过，包含随后补入的终态许可及必查项不可标为“不适用”等 5 项边界。当前收集到的后端用例总数为 710，均已有通过记录；上述统计区分完整批次与补充复测，不将原批次描述为零失败。
+流程、字段和迁移细节见 [实施方案](unified_workflow_implementation_plan.md)、[字段索引](workflow_fields.md) 和 [Schema](unified_workflow_contracts.schema.json)。历史v1验证结果见 [档案](archive/v1_unified_workflow_validation.md)。
 
-已通过前端 20 个测试文件、114 项测试；TypeScript 检查与 ESLint 零警告检查已通过。新增展示回归验证已审核的 JSON 示例不会被旧解析器删除或转换成额外处方。完整契约及四个审核工具参数的 JSON Schema 已导出并通过一致性检查；跨字段与阶段条件仍由 `contracts.py` 的校验器和 `verification/engine.py` 执行。
-
-已执行 `docker compose up --build -d`，容器内前后端源代码与工作区逐文件指纹一致。前后端健康，`http://127.0.0.1:23000/api/health` 与 `/chat` 返回 200。实际 Docker 业务卷更新前已离线备份两份 SQLite 数据库并通过完整性检查；备份在本机 `.data/backups/unified-workflow-before/`，不纳入 Git。
-
-部署镜像内使用独立临时数据完成临床问答及同会话知识插问，均实际执行四阶段且各消费一次许可。此项和普通测试使用 Mock；两种真实协议测试使用本地 MockTransport，不代表已完成真实提供商的语义或临床质量评估。
+运行中后端容器内的隔离Mock冒烟再次通过：临床问题与同会话知识问题均完成四阶段；使用临时数据库，生产数据未被测试写入。提交前配置敏感值扫描无命中，差异检查通过。本轮仅创建本地Git提交，不推送远程。

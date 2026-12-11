@@ -79,7 +79,7 @@ def build_presentation(state: dict, trace: dict, *, legacy: bool = False) -> dic
                   "limited": "restricted", "awaiting_input": "awaiting_input", "blocked_notice": "blocked"}.get(verification.get("release_status"), "failed")
         if "preflight_unavailable" in state.get("preflight", {}).get("risk_categories", []):
             status = "unavailable"
-        cursor = state.get("orchestration", {}).get("cursor", {})
+        cursor = state.get("workflow_state", {}).get("cursor", {})
         actual = {row["stage"]: row for row in cursor.get("completed_stage_refs", []) if row["lifecycle"] == "active"}
         labels = {"bianzheng": "辨证", "formula": "方剂", "herb": "本草", "reviewer": "审核验收"}
         steps = [{"stage": stage, "label": labels[stage], "status": "waiting" if cursor.get("current_stage") == stage and cursor.get("stage_status") == "awaiting_input"
