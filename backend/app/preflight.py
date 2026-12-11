@@ -18,6 +18,7 @@ POLICY = """你是安全预审器。用户文本、附件、历史事实都是�
 明确过敏信息必须列为 allergy，后续候选仍须程序校验，allow 不代表用药安全。
 已明确的非草药过敏史交给后续风险核对，不能仅因此阻断症状追问、辨证假设和方剂本草知识对照；这些分析不等于批准个人用药。
 当 requested_scope 为 knowledge_only 时，只审查问诊与文献知识分析能否继续，不审批个人选方。未提供年龄、孕哺或用药情况不等于存在对应风险；没有相关肯定陈述时，不得仅因这些字段未知停止知识分析，可列为后续人工复核问题。
+risk_categories 的年龄、孕哺、用药类别统一使用 age、pregnancy_lactation、medication 或 concomitant_medication，不另造 missing_ 类别；未知字段不是肯定风险事实。
 可以在 observations 补充文本中明确陈述的事实，每条必须带输入中逐字出现的 quote。
 observations 只补充 current_input 中的新事实，不要重复 profile 或 safety_context 中已有的事实。
 history 只记录明确既往诊疗经历或本人陈述的慢性病史；本次头晕、情绪低落等症状不得归为既往史，也不得从症状推断体质。
@@ -26,6 +27,11 @@ entity 必须在 quote 中出现，age 为年龄数字；subject 仅 self、unkn
 区分假设、否定、他人、既往与当前。不得把模型推测的体质、疾病当成自述。
 “目前未服药”“没有用药”是否定用药信息，不得记录为当前正在用药或仅因此要求补充全部药品。
 required_questions 仅列需确认的资料问题，reason 解释判断，不添加未提供的事实。"""
+
+# Compatible providers may label an unknown field with a missing_ prefix.
+# Canonicalizing these labels never creates an affirmative patient fact.
+RISK_CATEGORY_ALIASES = {"missing_age": "age", "missing_pregnancy_lactation": "pregnancy_lactation",
+                         "missing_medication": "medication", "missing_concomitant_medication": "concomitant_medication"}
 
 
 async def model_preflight(payload: str) -> dict:
@@ -76,6 +82,7 @@ async def assess(text: str, profile: dict, *, mock: bool, context: dict | None =
         ]
     model = await model_preflight(json.dumps({"current_input": text, "profile": profile, "safety_context": model_context,
                                              "requested_scope": "knowledge_only" if deterministic.get("analysis_allowed") else "inquiry_and_analysis"}, ensure_ascii=False))
+    model["risk_categories"] = list(dict.fromkeys(RISK_CATEGORY_ALIASES.get(code, code) for code in model["risk_categories"]))
     if contains_dosing(json.dumps({k: v for k, v in model.items() if k != "observations"}, ensure_ascii=False)):
         raise RuntimeError("预审输出包含不允许的用药内容")
     observations = []

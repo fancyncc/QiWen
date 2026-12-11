@@ -391,12 +391,16 @@ def finish_auxiliary(state, template_id=None):
         raise StageRejected({"stage": "finish", "status": "rejected", "blocking": True, "reasons": ["safety_rejected"]})
     data["template_used"] = True
     if not template_id:
-        template_id = "requirements_v1" if current.get("intent_type") == "requirements" else "unavailable_v1" if "preflight_unavailable" in current.get("preflight", {}).get("risk_categories", []) else "clarification_v1" if current.get("intent_type") in {"consult", "safety_advisory"} else "preflight_v1"
+        template_id = "requirements_v1" if current.get("intent_type") == "requirements" else "unavailable_v1" if "preflight_unavailable" in current.get("preflight", {}).get("risk_categories", []) else "clarification_v1" if current.get("intent_type") == "consult" else "preflight_v1"
     if template_id == "restricted_v1":
         current.update(response=RESTRICTED, intent_type="safety_rejected")
     elif template_id == "unavailable_v1":
         from ..safety_context import response_for
         current["response"] = response_for(current["safety_state"], current["preflight"])
+    elif template_id in {"preflight_v1", "requirements_v1"}:
+        # A stored ordinary question never takes precedence over this run's gate.
+        if not current.get("response"):
+            raise ValueError("Missing current auxiliary response")
     elif current.get("agent_stop") == "need_user_input" or current.get("pending_question"):
         from ..safety import contains_dosing
         questions = data.get("pending_questions") or _questions(current, data)

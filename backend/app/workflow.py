@@ -42,6 +42,9 @@ class FlowState(TypedDict, total=False):
     workflow_state: dict
     stage_task: dict
     input_pending_inquiry: dict
+    clinical_input_ingested: bool
+    clinical_input_has_new_facts: bool
+    clinical_input_message_ids: list[str]
     verification: dict
     frozen_presentation: dict
     review_attempt_id: str | None
@@ -156,7 +159,8 @@ def prepare(state: FlowState) -> FlowState:
         "profile_suggestions": [],
         "analysis_only": False, "manual_review_reasons": [],
         "preliminary_analysis": False, "analysis_questions": [],
-        "pending_inquiry": {}, "inquiry_observations": [],
+        "pending_inquiry": {}, "inquiry_observations": [], "clinical_input_ingested": False, "clinical_input_has_new_facts": False,
+        "clinical_input_message_ids": [],
         "agent_stop": "", "agent_traces": {}, "agent_artifacts": {}, "herb_review": {},
         "diagnosis_summary": "", "formula_reasoning": "", "treatment_safety_notes": [], "clarification_stage": "", "answered_question": "", "inquiry_answers": [], "non_drug_advice": [], "medical_guidance": [], "compatibility_check": {},
     }
@@ -279,7 +283,8 @@ def subject_resolve(state: FlowState) -> FlowState:
                for key in ("pending_context", "pending_question", "symptom_pending")},
             "inquiry_answers": target_clinical.get("inquiry_answers") or [],
             "pending_inquiry": target_clinical.get("pending_inquiry") or {},
-            "inquiry_observations": target_clinical.get("inquiry_observations") or []}
+            "inquiry_observations": target_clinical.get("inquiry_observations") or [],
+            "clinical_input_message_ids": target_clinical.get("clinical_input_message_ids") or []}
 
 
 def rule_pre_safety(state: FlowState) -> FlowState:
@@ -351,6 +356,11 @@ def rule_pre_safety(state: FlowState) -> FlowState:
 
 
 async def pre_safety(state: FlowState) -> FlowState:
+    from .inquiry_recovery import recover_pending_answers
+    recovered = recover_pending_answers(state)
+    state = {**state, **recovered}
+    ingested = {**recovered, **ingest_clinical_input(state)}
+    state = {**state, **ingested}
     text = state.get("message", "") + "；" + attachment_text(state)
     previous = state.get("identity_previous", state["safety_state"])
     safe, current = state["safety_state"], state.get("identity_current", [])
@@ -368,13 +378,14 @@ async def pre_safety(state: FlowState) -> FlowState:
         profile["allergies"] = "；".join([profile.get("allergies", ""), *allergies])
     owned = [f for f in safe.get("facts", []) if f.get("ownership_confirmed_by") == state.get("source_message_id") or
              (state.get("identity_resolved_now") and f.get("subject") == "self" and f.get("source", {}).get("thread_id") == state["thread_id"])]
-    base = {"profile": profile, "safety_state": safe, "profile_suggestions": profile_candidates(current + owned),
+    buffered = {"pending_context": state["episode_text"]} if ingested else {}
+    base = {**ingested, "profile": profile, "safety_state": safe, "profile_suggestions": profile_candidates(current + owned),
             **followup}
     state = {**state, **base}
     rules = rule_pre_safety(state)
     if rules.get("intent_type") in {"safety_rejected", "safety_advisory"}:
         safe["status"] = "blocked" if rules["intent_type"] == "safety_rejected" else "restricted"
-        return {**base, **rules, "preflight": {
+        return {**base, **buffered, **rules, "preflight": {
             "decision": "block" if rules["intent_type"] == "safety_rejected" else "clarify",
             "risk_categories": rules.get("risk_categories", ["deterministic"]), "reason": "确定性规则终止治疗路径",
             "required_questions": []}}
@@ -385,13 +396,13 @@ async def pre_safety(state: FlowState) -> FlowState:
         response = response_for(safe, identity_gate)
         if re.search(r"跳过|不想说|不方便说", state.get("message", "")):
             response = "可以先了解一般信息；对象未明确时不会结合个人病史生成方剂示例。请留意症状变化，如持续或加重，及时就医。"
-        return {**base, "preflight": identity_gate, "intent_type": "safety_advisory", "profile_suggestions": [],
+        return {**base, **buffered, "preflight": identity_gate, "intent_type": "safety_advisory", "profile_suggestions": [],
                 "episode_text": safe.get("episode", ""), "response": response}
     if state.get("episode_pending"):
         return {**base, "intent_type": "consult", "preflight": {"decision": "allow", "risk_categories": [], "required_questions": []}}
     from .requirements import is_requirements_query, requirements_reply
     if is_requirements_query(state):
-        return {**base, "intent_type": "requirements", "response": requirements_reply(state, identity_gate),
+        return {**base, **buffered, "intent_type": "requirements", "response": requirements_reply(state, identity_gate),
                 "preflight": {"decision": "not_requested", "scope": "requirements_only", "analysis_allowed": False,
                               "risk_categories": [], "question_keys": [], "required_questions": []}}
     try:
@@ -415,7 +426,7 @@ async def pre_safety(state: FlowState) -> FlowState:
                          and result["decision"] == "clarify" and not result.get("question_keys"))
     if result["decision"] != "allow" and not analysis_only:
         response = response_for(safe, result)
-        return {**base, "safety_state": safe, "preflight": result,
+        return {**base, **buffered, "safety_state": safe, "preflight": result,
                 "intent_type": "safety_rejected" if result["decision"] == "block" else "safety_advisory",
                 "episode_text": safe.get("episode", state.get("message", "")), "response": response}
     # Resume the original complaint after safety clarification without losing it.
@@ -456,14 +467,15 @@ def followup_question(symptoms: list[str], denied: list[str]) -> str:
     return "".join(questions)
 
 
-def inquire(state: FlowState) -> FlowState:
+def ingest_clinical_input(state: FlowState, *, collected_at=None) -> FlowState:
+    """Record scoped user evidence before a safety gate can stop the current run."""
+    if (state.get("clinical_input_ingested") or state.get("identity_mode") == "knowledge"
+            or state.get("episode_pending") or not state.get("safety_state", {}).get("subject_confirmed")):
+        return {}
+    from .requirements import is_requirements_query
+    if is_requirements_query(state):
+        return {}
     text = state.get("message", "")
-    if state.get("episode_pending"):
-        return {"intent_type": "consult", "response": episodes.QUESTION, "pending_question": episodes.QUESTION,
-                "symptoms": [], "denied_symptoms": [], "symptom_facts": state.get("symptom_facts", [])}
-    if state.get("identity_mode") == "knowledge":
-        return {"intent_type": "chat", "symptom_facts": [], "symptoms": [], "pending_context": "", "pending_question": "",
-                "response": "可以讨论一般中医知识。若需要结合具体不适整理信息，请说明为谁咨询、主要症状及持续时间。"}
     previous = state.get("pending_context") or ""
     current = text + ("；附件：" + state["file_text"][:800] if state.get("file_text") else "")
     combined = f"{previous}；{current}" if previous else current
@@ -484,6 +496,11 @@ def inquire(state: FlowState) -> FlowState:
     new += symptom_parser.extract(attachment_text(state), **source, kind="attachment")
     for fact in new:
         fact["episode_id"] = state.get("episode_id", "")
+        if collected_at:
+            fact["source"]["collected_at"] = collected_at
+            for ref in fact.get("evidence_refs", {}).values():
+                if ref.get("message_id") == source["message_id"]:
+                    ref["collected_at"] = collected_at
     if state.get("file_text"):
         uploaded = one("SELECT source_files FROM chat_runs WHERE id=? AND user_id=?", (state.get("run_id", ""), state["user_id"]))
         for fact in new:
@@ -512,21 +529,49 @@ def inquire(state: FlowState) -> FlowState:
                             else str(uuid4()))
     answered_question = state.get("pending_question", "") if previous and not pending else ""
     answers = list(state.get("inquiry_answers", []))
-    if answered_question:
+    if answered_question and not any(row.get("answer_message_id") == source["message_id"] for row in answers):
         answers.append({"question": answered_question, "answer": text, "answer_message_id": state.get("source_message_id", ""),
                         "thread_id": state["thread_id"], "subject": subject, "episode_id": state.get("episode_id", ""),
                         **(state.get("pending_inquiry") or {"stage": "inquiry"})})
         bind_inquiry_items(state, answers)
-    observations = [*state.get("inquiry_observations", []),
-                    *observation_records(state, text, state.get("source_message_id", ""))]
-    base = {"symptom_facts": facts, "symptom_pending": unresolved, "answered_question": answered_question, "inquiry_answers": answers,
-            "inquiry_observations": observations, "pending_inquiry": {},
-            "symptoms": symptoms, "denied_symptoms": denied_symptoms, "episode_text": combined}
+    observations = list(state.get("inquiry_observations", []))
+    if not any(row.get("answer_message_id") == source["message_id"] for row in observations):
+        observations += observation_records(state, text, source["message_id"])
+    return {"symptom_facts": facts, "symptom_pending": unresolved, "answered_question": answered_question, "inquiry_answers": answers,
+            "inquiry_observations": observations, "pending_inquiry": {} if answered_question else state.get("pending_inquiry", {}),
+            "symptoms": symptoms, "denied_symptoms": denied_symptoms, "episode_text": combined, "clinical_input_ingested": True,
+            "clinical_input_has_new_facts": bool(new),
+            "clinical_input_message_ids": list(dict.fromkeys([*state.get("clinical_input_message_ids", []), source["message_id"]]))[-128:],
+            "safety_state": {**state["safety_state"], "symptom_facts": facts},
+            **({"pending_question": ""} if answered_question else {})}
+
+
+def inquire(state: FlowState) -> FlowState:
+    text = state.get("message", "")
+    if state.get("episode_pending"):
+        return {"intent_type": "consult", "response": episodes.QUESTION, "pending_question": episodes.QUESTION,
+                "symptoms": [], "denied_symptoms": [], "symptom_facts": state.get("symptom_facts", [])}
+    if state.get("identity_mode") == "knowledge":
+        return {"intent_type": "chat", "symptom_facts": [], "symptoms": [], "pending_context": "", "pending_question": "",
+                "response": "可以讨论一般中医知识。若需要结合具体不适整理信息，请说明为谁咨询、主要症状及持续时间。"}
+    state = {**state, **ingest_clinical_input(state)}
+    previous = state.get("pending_context") or ""
+    current = text + ("；附件：" + state["file_text"][:800] if state.get("file_text") else "")
+    combined = f"{previous}；{current}" if previous else current
+    pending = state.get("symptom_pending")
+    facts, symptoms, denied_symptoms = state.get("symptom_facts", []), state.get("symptoms", []), state.get("denied_symptoms", [])
+    unresolved, has_new = pending, state.get("clinical_input_has_new_facts", False)
+    answered_question = state.get("answered_question", "")
+    subject = state["safety_state"]["subject"]
+    base = {key: state[key] for key in ("symptom_facts", "symptom_pending", "answered_question", "inquiry_answers",
+        "inquiry_observations", "pending_inquiry", "symptoms", "denied_symptoms", "episode_text", "safety_state",
+        "clinical_input_ingested", "clinical_input_has_new_facts", "clinical_input_message_ids") if key in state}
+    base["episode_text"] = combined
     if unresolved:
         return {**base, "intent_type": "consult", "pending_context": combined,
                 "pending_question": unresolved["question"], "response": unresolved["question"]}
     if (previous and re.fullmatch(r"(?:不知道|不清楚|跳过|不是|是|是的|有|没有|没有了)[。！! ]*", text.strip())
-            and not new and not answered_question):
+            and not has_new and not answered_question):
         question = state.get("pending_question") or followup_question(symptoms, denied_symptoms)
         return {**base, "intent_type": "consult", "pending_context": combined,
                 "pending_question": question, "response": "这条回答还不能补全资料。" + question}
@@ -551,7 +596,7 @@ def inquire(state: FlowState) -> FlowState:
         (has_duration and (len(symptoms) >= 2 or has_detail))
         or (len(symptoms) >= 2 and has_time_of_day)
     )
-    identity_only = state.get("identity_resolved_now") and not new
+    identity_only = state.get("identity_resolved_now") and not has_new
     if (not previous or identity_only) and len((previous if identity_only else combined).strip()) < 18 and not has_enough_context:
         question = followup_question(symptoms, denied_symptoms)
         return {

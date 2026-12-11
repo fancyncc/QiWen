@@ -15,7 +15,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = ("mock_contract", "live_core", "live_full")
-BEHAVIOR_VERSION = "sequential-workflow-v10-code-owned-dispatch"
+BEHAVIOR_VERSION = "sequential-workflow-v11-inquiry-input-integrity"
 
 
 def digest(value: bytes) -> str:

@@ -1,5 +1,7 @@
 # 测试与测评
 
+追问输入完整性回归位于 `backend/tests/test_inquiry_input_integrity.py`：覆盖括号示例、截图完整三轮、安全出口不重发旧问卷、回答在拦截前登记、未知与歧义保持未知、历史漏记恢复与范围隔离、资料查询不消耗追问。实现边界与本轮结果见 [修复记录](inquiry_input_integrity.md)。
+
 v2 增加 Workflow 显式固定边、程序派发来源、登记返工工单防伪、新旧阶段预算优先级及非法边界、旧 Orchestrator 模型覆盖项不能启用角色等回归。`test_runs.py` 在 native / JSON 两种协议下验证完整提供商请求链没有调度模型调用，独立 reviewer 仍实际调用。前端同时覆盖 v1/v2 的冻结正文与验收展示；导出器 `--check` 同时校验 JSON Schema 和 [完整字段索引](workflow_fields.md)。
 
 统一架构的专门回归位于 `backend/tests/test_sequential_workflow.py`：固定顺序、知识/临床四阶段、真实空候选、暂停与续答、审核后缀返工、正文/卡片/画像/来源变化、审核必查项、归属隔离、许可重放、终态签发、审核中取消及级联清理。native / JSON 两种审核协议使用 `httpx.MockTransport` 检查真实请求封装和默认 32768/4096 预算，不访问付费模型。前端 `WorkflowVerification.test.tsx` 验证模板不冒充主链验收、未执行阶段的展示和进度事件的元数据边界。

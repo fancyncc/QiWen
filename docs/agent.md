@@ -1,5 +1,7 @@
 # 岐问问答流程与 Agent
 
+本轮用户自述和追问回答在对象、病程及画像解析后、前置安全判断前登记，按原始消息ID幂等保存；安全出口保留本轮安全提示。符合严格范围和问题绑定条件的旧漏记回答在续聊时从原文恢复，具体边界见 [追问输入修复记录](inquiry_input_integrity.md)。
+
 生产入口统一为一套 Workflow。Workflow 代码按固定顺序调度辨证、方剂、本草、审核四个 Agent；`fixed`、`multi` 仅为旧客户端兼容参数，都映射到同一个图。页面已移除框架选择器，旧消息按原来保存的流程展示。
 
 详细流程与字段说明见 [审核稿](workflow_review_packet.md) 和 [实施计划](unified_workflow_implementation_plan.md)。实际类型、必填项、枚举、长度和数量约束见由代码导出的 [完整 JSON Schema](unified_workflow_contracts.schema.json)，代码入口为 `backend/app/consultation/contracts.py`。

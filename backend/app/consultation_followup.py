@@ -78,14 +78,48 @@ def scoped_answers(state: dict) -> list[dict]:
 
 
 def question_items(text: str) -> list[str]:
-    parts = re.split(r"(?:^|\s|(?<=[？?。；;：:]))[（(]?[一二三四五六七八九十\d]+[）).、．]\s*|(?<=[？?])\s*", text)
-    return [part.strip() for part in parts if part.strip() and not re.fullmatch(r".{0,25}[：:]", part.strip())]
+    """Split top-level questions, keeping parenthesized examples with their question."""
+    marker = re.compile(r"(?:[（(][一二三四五六七八九十\d]+[）)]|[一二三四五六七八九十\d]+[).、．])\s*")
+    pairs = {"（": "）", "(": ")", "[": "]", "【": "】"}
+    parts, buffer, stack = [], [], []
+    pending_break = False
+    def flush():
+        nonlocal pending_break
+        part = re.sub(r"\s*\n\s*", " ", "".join(buffer)).strip()
+        if re.search(r"[A-Za-z\u3400-\u9fff]", part) and not re.fullmatch(r".{0,25}[：:]", part):
+            parts.append(part)
+        buffer.clear()
+        pending_break = False
+    index = 0
+    while index < len(text):
+        char = text[index]
+        boundary = index == 0 or text[index - 1].isspace() or text[index - 1] in "？?。；;：:"
+        item = marker.match(text, index) if not stack and boundary else None
+        if item:
+            flush()
+            index = item.end()
+            continue
+        if not stack and pending_break and not char.isspace() and char not in pairs and char not in pairs.values():
+            flush()
+        buffer.append(char)
+        if char in pairs:
+            stack.append(pairs[char])
+        elif stack and char == stack[-1]:
+            stack.pop()
+        elif not stack and char in "？?":
+            pending_break = True
+        index += 1
+    flush()
+    return parts
 
 
 # These keys identify observations, never a syndrome or a diagnosis. Narrow
 # attributes prevent an answer about urine colour from resolving urine volume.
 TOPICS = {
-    "fatigue": r"(?:精神)?(?:疲乏|疲倦|疲劳)|乏力|精神是否疲(?:乏|倦)",
+    "fatigue": r"(?:精神)?(?:疲乏|疲倦|疲劳)|乏力|(?:浑身|全身)无力|精神是否疲(?:乏|倦)",
+    "cold_intolerance": r"怕冷|畏寒",
+    "heat_intolerance": r"怕热|畏热",
+    "bitter_taste": r"口苦",
     "mood": r"心情|情绪|抑郁|低落",
     "face_colour": r"面色|脸色",
     "tongue_shape": r"淡胖|齿痕|舌体.*(?:胖|大)|舌质正常",
@@ -102,7 +136,7 @@ TOPICS = {
     "urine_frequency": r"小便.{0,5}(?:次数|频繁)|尿频",
     "appetite": r"食欲|胃口|纳差",
     "thirst": r"口渴|口干|饮水",
-    "sleep": r"失眠|睡眠|多梦|入睡|易醒",
+    "sleep": r"失眠|睡眠|多梦|做梦|入睡|易醒",
     "stool": r"大便|便稀|便溏|腹泻|便秘",
     "abdominal": r"腹胀|肚子胀|腹痛|肚子痛",
     "cold_limbs": r"四肢(?:不温|发凉|冰凉)|手脚(?:发凉|冰凉)",

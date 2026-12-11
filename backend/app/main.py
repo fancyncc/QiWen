@@ -570,7 +570,7 @@ def _save_answer(run: runs.Run, result: dict, trace: dict):
             safe["symptom_facts"] = result.get("symptom_facts", [])
             safe.setdefault("clinical", {})[safe["subject"]] = {
                 key: result.get(key) for key in ("pending_context", "pending_question", "symptom_pending", "inquiry_answers",
-                                                "pending_inquiry", "inquiry_observations")}
+                                                "pending_inquiry", "inquiry_observations", "clinical_input_message_ids")}
             safety_store.commit_state(db, run.user_id, thread_id, safe, result.get("safety_state_version", 0))
         if personal:
             safety_store.add_suggestions(db, run.user_id, thread_id, run.id, result.get("profile_suggestions", []))
