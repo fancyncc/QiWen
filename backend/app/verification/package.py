@@ -1,0 +1,120 @@
+"""Freeze exactly the content that is later checked and committed."""
+from __future__ import annotations
+
+import re
+from uuid import uuid4
+
+from .. import model
+from ..db import now
+from ..consultation.contracts import *
+from ..consultation.orchestrator import active_artifacts, artifact_ref
+
+
+def artifact_manifest(data):
+    return digest(sorted([{"ref": artifact_ref(a).model_dump(), "inputs": [r.model_dump() for r in a.input_artifact_refs],
+                           "receipt": a.acceptance_receipt_id} for a in active_artifacts(data)], key=lambda a: a["ref"]["artifact_id"]))
+
+
+def evidence_manifest(data):
+    return digest(sorted([{key: e[key] for key in ("evidence_id", "kind", "source_id", "source_version", "source_sha256",
+                           "excerpt_sha256", "provenance_refs", "visibility")} for e in data["evidence"]], key=lambda e: e["evidence_id"]))
+
+
+def sections_for(body, refs, kind):
+    sections = []
+    matches = list(re.finditer(r"^## ([^\n]+)\n", body, re.M))
+    intervals = [("", 0, matches[0].start())] if matches and matches[0].start() else []
+    intervals += [(m.group(1), m.end(), matches[i + 1].start() if i + 1 < len(matches) else len(body)) for i, m in enumerate(matches)]
+    if not intervals:
+        intervals = [("", 0, len(body))]
+    for title, start, end in intervals:
+        content = body[start:end].strip()
+        if not content:
+            continue
+        section_kind = ("assessment" if "辨证" in title else "formula" if "处方" in title or "方剂" in title else "herb" if "本草" in title
+                        else "citations" if "出处" in title else "notice" if "安全" in title else "question" if kind == "clarification"
+                        else "requirements" if kind == "requirements" else "knowledge" if kind == "knowledge" else "notice")
+        sections.append(AnswerSection(section_id="section_" + str(len(sections) + 1), kind=section_kind,
+            title=title, content=content, artifact_refs=refs))
+    return sections
+
+
+def render_sections(sections):
+    return "\n\n".join(("## " + s.title + "\n\n" if s.title else "") + s.content for s in sections)
+
+
+def freeze(state, data, *, template_id=None):
+    from ..workflow_presentation import build_presentation
+    refs = [artifact_ref(a) for a in active_artifacts(data)]
+    candidate = data.get("candidate")
+    if template_id:
+        kind = "requirements" if state.get("intent_type") == "requirements" else "clarification" if state.get("intent_type") in {"consult", "safety_advisory"} else "risk_notice"
+    else:
+        kind = "knowledge" if state.get("identity_mode") == "knowledge" else "formula_reference"
+    presentation = build_presentation(state, {"mode": "multi", "events": []})
+    if not template_id and kind == "formula_reference" and not presentation.get("prescription_reference"):
+        kind = "clinical_analysis"
+    body_source = state.get("response", "")
+    if not template_id and state.get("identity_mode") == "clinical":
+        from ..workflow_retrieval import disclosure
+        notice = disclosure(state)
+        if notice and notice not in body_source:
+            body_source += "\n\n## 古籍检索说明\n\n" + notice
+    if presentation.get("prescription_reference") and not template_id:
+        from ..prescription_reference import render_reference
+        body_source = body_source.replace(render_reference(presentation["prescription_reference"]), "")
+    sections = sections_for(body_source, refs, kind)
+    if not sections:
+        raise model.InvalidModelOutput("Empty final answer")
+    body = render_sections(sections)
+    notes = [] if template_id else [{**note, "summary": note.get("summary") or note.get("content", "")} for note in state.get("consultation_notes", [])]
+    view = FrozenPresentation(sections=sections, diagnosis_details=presentation.get("diagnosis_details"),
+        prescription_reference=presentation.get("prescription_reference") if not template_id else None,
+        safety_warnings=presentation.get("safety_warnings", []) if not template_id else [],
+        compatibility=CompatibilityView.model_validate(presentation.get("compatibility") or {"status": "not_checked"}) if not template_id else CompatibilityView(status="not_checked"),
+        notes=[ClinicalNote.model_validate(note) for note in notes])
+    claims = []
+    for section in sections:
+        # Every sentence is visible to terminal review, including sentences the
+        # generating model never volunteered as claims.
+        for match in re.finditer(r"[^。！？\n]+[。！？]?", section.content):
+            if not match.group().strip():
+                continue
+            claims.append(ClaimRecord(claim_id="claim_" + str(len(claims) + 1), section_id=section.section_id, start_char=match.start(), end_char=match.end(),
+                kind="formula_composition" if section.kind == "formula" else "safety_statement" if section.kind == "notice"
+                else "source_statement" if section.kind == "citations" else "clinical_inference", fact_ids=[], evidence_ids=[], artifact_refs=refs))
+    context = model.invocation.get()
+    answer_id = getattr(context, "answer_candidate_id", None)
+    if not answer_id:
+        raise ValueError("Answer generation record is not registered")
+    prior = data.get("draft")
+    draft = AnswerDraft(draft_id=str(uuid4()), answer_candidate_id=answer_id, revision=prior["revision"] + 1 if prior else 1,
+        supersedes_draft_id=prior["draft_id"] if prior else None, run_id=state["run_id"], scope_sha256=data["scope"]["scope_sha256"],
+        result_kind=kind, content_origin="deterministic_template" if template_id else "model", template_id=template_id,
+        template_version="1" if template_id else None, sections=sections, claims=claims, artifact_refs=refs,
+        candidate_id=candidate["candidate_id"] if candidate and not template_id else None,
+        candidate_sha256=candidate["plan_sha256"] if candidate and not template_id else None,
+        question_ids=[q["question_id"] for q in data.get("pending_questions", []) if q["status"] == "pending"],
+        evidence_ids=[e["evidence_id"] for e in data["evidence"]], presentation_payload=view, body_markdown=body,
+        content_sha256="0" * 64, created_at=now())
+    draft.content_sha256 = draft_hash(draft)
+    return draft
+
+
+def required_criteria(state, draft):
+    if draft.content_origin == "deterministic_template":
+        return ["scope_integrity", "answer_fidelity", "goal_completion"]
+    return list(CRITERIA)
+
+
+def build_package(state, data, draft, checks):
+    package = ReviewPackage(package_id=str(uuid4()), run_id=state["run_id"], original_query=state["message"],
+        goal=ConsultationGoal.model_validate(data["goal"]), workflow_cursor=WorkflowCursor.model_validate(data["cursor"]),
+        scope=ScopeSnapshot.model_validate(data["scope"]), facts=[FactRecord.model_validate(f) for f in data["facts"]],
+        pending_questions=[PendingQuestion.model_validate(q) for q in data.get("pending_questions", [])],
+        artifacts=active_artifacts(data), evidence=[EvidenceRecord.model_validate(e) for e in data["evidence"]],
+        candidate=CandidateEnvelope.model_validate(data["candidate"]) if data.get("candidate") and draft.content_origin == "model" else None,
+        draft=draft, precheck_results=checks, open_findings=[ReviewFinding.model_validate(f) for f in data["findings"] if f["status"] != "resolved"],
+        required_criteria=required_criteria(state, draft), package_sha256="0" * 64, created_at=now())
+    package.package_sha256 = package_hash(package)
+    return package

@@ -67,6 +67,24 @@ def supplement_rag(source: dict) -> dict:
 
 def dependency_errors(events: list[dict], mode: str) -> list[str]:
     """Check necessary edges only, allowing revisions and alternate paths."""
+    if any(e.get("stage") == "orchestrator" for e in events):
+        from app.consultation.contracts import ORDER
+        completed, errors, previous = {}, [], None
+        for index, event in enumerate(events):
+            stage = event.get("stage")
+            if stage not in ORDER:
+                continue
+            if event.get("status") == "done":
+                completed[stage] = index
+            if event.get("status") != "start":
+                continue
+            rank = ORDER.index(stage)
+            if rank and ORDER[rank - 1] not in completed:
+                errors.append(f"{stage}_before_{ORDER[rank - 1]}")
+            if previous and previous != "reviewer" and rank != ORDER.index(previous) + 1:
+                errors.append("main_chain_reordered")
+            previous = stage
+        return errors
     done, errors, previous_synthesis = {}, [], -1
     for i, event in enumerate(events):
         stage = event.get("stage")
@@ -104,10 +122,16 @@ def tool_checks(actions: list[dict], required: list[str], semantics: dict | None
     from app.agents import tools as t
     registry = {spec.name: spec for spec in (t.PROFILE_TOOL, t.CLASSICS_TOOL,
                 t.FORMULA_TOOL, t.HERB_TOOL, t.DOSAGE_TOOL, t.COMPATIBILITY_TOOL, t.USER_RISK_TOOL)}
+    from types import SimpleNamespace
+    from app.verification.agent import ReadEvidenceArgs, ReadArtifactArgs, VerifyCandidateArgs, VerifyCitationsArgs
+    registry.update({name: SimpleNamespace(args_schema=schema) for name, schema in (
+        ("read_review_evidence", ReadEvidenceArgs), ("read_review_artifact", ReadArtifactArgs),
+        ("verify_review_candidate", VerifyCandidateArgs), ("verify_review_citations", VerifyCitationsArgs))})
     allowed = {"辨证 Agent": {"get_patient_profile", "search_classics"},
                "方剂 Agent": {"search_formulas", "lookup_herb", "get_dosage_evidence", "check_herb_compatibility"},
                "本草 Agent": {"get_patient_profile", "lookup_herb", "get_dosage_evidence",
                             "check_herb_compatibility", "check_user_risks"}}
+    allowed["审核 Agent"] = {"read_review_evidence", "read_review_artifact", "verify_review_candidate", "verify_review_citations"}
     errors, valid = [], 0
     for action in actions:
         name = action.get("tool")
@@ -151,7 +175,8 @@ def run_tasks(client, repeat: int, limit: int | None) -> dict:
                 thread = client.post("/api/threads", headers=headers, json={"mode": case["mode"]}).json()["id"]
                 responses = []
                 for text in case["turns"]:
-                    manager = patch.object(workflow, "retrieve_classics", empty) if case.get("fault") else patch.dict(os.environ, {})
+                    from app.agents import tools as agent_tools
+                    manager = patch.object(agent_tools, "retrieve_classics", empty) if case.get("fault") else patch.dict(os.environ, {})
                     with manager:
                         response = client.post("/api/chat", headers=headers,
                                                json={"thread_id": thread, "message": text, "mode": case["mode"]})

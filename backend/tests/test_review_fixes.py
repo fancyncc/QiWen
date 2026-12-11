@@ -138,7 +138,8 @@ def test_knowledge_graph_uses_public_branch_and_preserves_clinical_state(monkeyp
         thread = client.post("/api/threads", headers=headers, json={"mode": mode}).json()["id"]
         data = client.post("/api/chat", headers=headers, json={"thread_id": thread, "message": "什么是阴阳？"}).json()
         stages = {event["stage"] for event in data["trace"]["events"]}
-        assert {"knowledge_search", "knowledge_answer"} <= stages
-        assert not stages & {"formula", "bianzheng", "herb"}
+        assert {"bianzheng", "formula", "herb", "reviewer"} <= stages
+        assert data["verification"]["main_chain_completed"]
+        assert data["message"]["prescription"] is None
         assert data["trace"]["identity_mode"] == "knowledge"
         assert "什么是阴阳" in data["response"] and "Mock" in data["response"]

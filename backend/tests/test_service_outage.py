@@ -70,7 +70,8 @@ def test_requirements_query_survives_outage_without_new_model_call_and_preserves
         for _ in range(2):
             lookup = client.post("/api/chat", headers=h, json={"thread_id": tid, "message": "还需要补充什么内容才可以生成处方和辨证结果"}).json()
             assert lookup["intent_type"] == "requirements" and lookup["flow"]["status"] == "answered"
-            assert not lookup["flow"]["steps"] and not lookup["trace"]["model_calls"]
+            assert all(step["status"] == "not_run" for step in lookup["flow"]["steps"])
+            assert not lookup["trace"]["model_calls"] and not lookup["verification"]["main_chain_completed"]
             assert lookup["message"]["prescription"] is None
             assert "腹胀" in lookup["response"] and "青霉素" in lookup["response"]
             assert "模型服务不可用" in lookup["response"]

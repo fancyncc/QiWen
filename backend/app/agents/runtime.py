@@ -120,6 +120,17 @@ class StructuredDecision(BaseModel):
     final: dict[str, Any] | None = Field(default=None, description="最终产物；需要工具时必须为null")
     tool_calls: list[StructuredToolCall] = Field(default_factory=list, max_length=20)
 
+    @classmethod
+    def model_json_schema(cls, *args, **kwargs):
+        def compact(value, properties=False):
+            if isinstance(value, dict):
+                return {key: compact(item, key in {"properties", "$defs"}) for key, item in value.items()
+                        if properties or key not in {"title", "description", "default"}}
+            if isinstance(value, list):
+                return [compact(item) for item in value]
+            return value
+        return compact(super().model_json_schema(*args, **kwargs))
+
     @model_validator(mode="before")
     @classmethod
     def empty_protocol_fields(cls, value):
@@ -145,6 +156,7 @@ async def run_agent_graph(
     output_schema: type[BaseModel],
     mock_planner: MockPlanner,
     max_steps: int,
+    system_rules: str = "",
 ) -> AgentRun:
     """Run model -> tools -> model routing in a bounded LangGraph subgraph.
 
@@ -157,8 +169,9 @@ async def run_agent_graph(
         f"你是{name}。围绕任务自主选择允许的工具。每次收到工具结果后判断证据是否足够；"
         "文献依据不足时继续调用工具；需要用户补充必要病情资料时，按最终 Schema 的状态枚举返回追问和 patient 资料缺口。"
         "不得编造工具结果、出处、剂量或安全结论。不要输出思维链。"
+        + system_rules +
         "结束时只输出符合以下 JSON Schema 的对象："
-        + json.dumps(output_schema.model_json_schema(), ensure_ascii=False)
+        + json.dumps(output_schema.model_json_schema(), ensure_ascii=False, separators=(",", ":"))
     )
     messages = [{"role": "system", "content": system}, {"role": "user", "content": task}]
     # Deterministic workflow prefetch is visible in the task's clinical context.
@@ -177,9 +190,13 @@ async def run_agent_graph(
             '同轮需要多次查询药材或剂量时，请返回 tool=null、tool_calls=[{"name":"lookup_herb","arguments":{"name":"药材名"}},...]，由程序逐项执行；'
             "证据足够时返回 tool=null、arguments={}、final（符合最终产物 Schema 的对象）。"
             "工具结果只会由程序执行后提供，不得编造。工具定义："
-            + json.dumps(schemas, ensure_ascii=False)
+            + json.dumps(schemas, ensure_ascii=False, separators=(",", ":"))
         )
         instruction += "\n已有实际工具结果足够形成带不确定性的判断时，应立即返回 final；不要仅因查询措辞不同重复检索同一证据。"
+        if role == "reviewer":
+            instruction = (system + '\n每轮仅返回JSON：调用工具用{"tool":"工具名","arguments":{},"final":null}；'
+                           '结束用{"tool":null,"arguments":{},"final":符合最终Schema的对象}。工具定义：'
+                           + json.dumps(schemas, ensure_ascii=False, separators=(",", ":")))
         if final_round:
             instruction = (system + "\n这是最后一次决策，只输出最终产物 JSON，不再请求工具。"
                            "根据已经取得的实际资料完成任务；资料不足时返回资料待补充或受限状态，不得编造证据。")
@@ -187,8 +204,18 @@ async def run_agent_graph(
         from ..context_budget import budget_conversation
         # Account for escaping in the JSON envelope, including the schema that
         # acomplete_json appends. Keep patient input and the latest tool group.
-        full_system = instruction + "\n只输出 JSON 对象，不要 Markdown。JSON Schema：" + json.dumps(schema.model_json_schema(), ensure_ascii=False)
-        payload, dropped = budget_conversation(full_system, current["messages"], role, remaining=remaining)
+        full_system = instruction + "\n只输出 JSON 对象，不要 Markdown。JSON Schema：" + json.dumps(schema.model_json_schema(), ensure_ascii=False, separators=(",", ":"))
+        if role == "reviewer":
+            # The reviewer already receives structured frozen data. Avoid a
+            # second JSON-in-JSON conversation envelope and its escaping cost.
+            payload = "\n\n".join(message["role"] + ":\n" + (message.get("content") or "")
+                + ("\n" + json.dumps(message["tool_calls"], ensure_ascii=False, separators=(",", ":")) if message.get("tool_calls") else "")
+                for message in current["messages"] if message["role"] != "system" and not message.get("tool_calls"))
+            from ..context_budget import budget_request
+            budget_request([{"role": "system", "content": full_system}, {"role": "user", "content": payload}], [], role)
+            dropped = []
+        else:
+            payload, dropped = budget_conversation(full_system, current["messages"], role, remaining=remaining)
         if dropped:
             instruction += "\n较早工具轮次因预算被整组省略。只能依据当前可见工具证据，不得引用已省略结果。"
         call_count = len(context.calls) if context else 0
@@ -286,6 +313,8 @@ async def run_agent_graph(
                 context.emit("agent.action", {"agent": name, **action})
             key = tool_name + ":" + json.dumps(arguments, sort_keys=True, ensure_ascii=False)
             repeats[key] += 1
+            from ..db import now
+            tool_started_at, tool_started = now(), time.monotonic()
             try:
                 if tool_name not in registry:
                     from .results import ToolDenied
@@ -298,19 +327,31 @@ async def run_agent_graph(
                     context.check()
                 from .results import success_fields
                 observation = {**action, "status": "success", "result": result, **success_fields(result)}
-            except (asyncio.CancelledError, RunBudgetExceeded):
+            except (asyncio.CancelledError, RunBudgetExceeded, AgentLoopError):
                 raise
             except Exception as exc:
                 from .results import failure_fields
                 from .results import ToolDenied, ToolRepeated
                 observation = {**action, "status": "failed", "error": "ValueError" if isinstance(exc, (ToolDenied, ToolRepeated)) else type(exc).__name__, **failure_fields(exc)}
+            observation.update(started_at=tool_started_at, elapsed_ms=round((time.monotonic() - tool_started) * 1000))
             observations.append(observation)
-            public_observation = _brief(observation)
+            visible_observation = _brief(observation)
+            public_observation = visible_observation
+            if role == "reviewer":
+                public_observation = {key: observation[key] for key in (
+                    "step", "tool", "tool_call_id", "arguments", "status", "outcome", "error_code", "started_at", "elapsed_ms") if key in observation}
+            elif tool_name == "get_patient_profile":
+                result = observation.get("result", {})
+                public_observation = {**visible_observation, "result": {
+                    "subject": result.get("subject"), "status": result.get("status"),
+                    "profile_available": bool(result.get("profile")),
+                    "confirmed_fact_count": len(result.get("confirmed_facts", []))}}
             trace.append(public_observation)
             if context and context.emit:
                 context.emit("agent.observation", {"agent": name, "observation": public_observation})
             messages.append({"role": "tool", "tool_call_id": call["id"], "content":
-                             json.dumps(public_observation, ensure_ascii=False, default=str)})
+                             json.dumps(observation if role == "reviewer" else visible_observation,
+                                        ensure_ascii=False, default=str, separators=(",", ":"))})
         return {"messages": messages, "observations": observations, "trace": trace, "repeats": dict(repeats)}
 
     async def validate(current: AgentState) -> dict:

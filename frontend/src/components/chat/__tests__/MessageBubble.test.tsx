@@ -4,6 +4,15 @@ import { MessageBubble } from "@/components/chat/MessageBubble";
 import type { MessageItem } from "@/lib/types";
 
 describe("MessageBubble", () => {
+  it("统一流程原样渲染已验收正文，不从 JSON 示例另建处方", () => {
+    const example = '{"herb_names":["仅为JSON字段示例"]}';
+    render(<MessageBubble message={{ role: "assistant", content: `已验收的格式示例\n\n\`\`\`json\n${example}\n\`\`\``,
+      flow: { mode: "multi", architecture_version: "workflow_sequential_agents_v1", intent: "chat", status: "answered",
+        steps: [], compatibility: { status: "not_checked" } } }} />);
+    expect(screen.getByText(example)).toBeInTheDocument();
+    expect(screen.queryByText("处方")).not.toBeInTheDocument();
+  });
+
   it("渲染用户消息原文", () => {
     render(<MessageBubble message={{ role: "user", content: "你好，岐问" }} />);
     expect(screen.getByText("你好，岐问")).toBeInTheDocument();

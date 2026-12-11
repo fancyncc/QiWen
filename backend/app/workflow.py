@@ -37,6 +37,17 @@ from .stage_acceptance import accept_stage, scope_signature, StageRejected
 
 
 class FlowState(TypedDict, total=False):
+    architecture_version: str
+    policy_version: str
+    orchestration: dict
+    orchestrator_task: dict
+    input_pending_inquiry: dict
+    verification: dict
+    frozen_presentation: dict
+    review_attempt_id: str | None
+    plan_candidate_id: str | None
+    acceptance_id: str
+    release_permit_id: str
     attachment_evidence: list[dict]
     workflow_mode: str
     diagnosis_summary: str
@@ -188,7 +199,7 @@ async def profile_load(state: FlowState) -> FlowState:
     except (TypeError, ValueError):
         active_plan = {}
     return {"profile": profile, "manual_profile_hash": patient_fingerprint(profile) if personal else "",
-            "safety_state": safety_state, "safety_state_version": safety_state["version"],
+            "safety_state": safety_state, "safety_state_version": safety_state["version"] if personal else state.get("safety_state_version", safety_state["version"]),
             "symptom_facts": safety_state.get("symptom_facts", []),
             "source_message_id": source_message_id,
             "conversation_turns": count["total"] if count else 0,
@@ -434,8 +445,6 @@ def followup_question(symptoms: list[str], denied: list[str]) -> str:
         missing = [name for name in ("腹痛", "口干", "口苦") if name not in symptoms and name not in denied]
         if missing:
             questions.append("是否伴有" + "、".join(missing) + "？")
-        if "大便稀" in symptoms:
-            questions.append("大便情况还有哪些变化？")
         if "舌苔白" not in symptoms and "舌苔白" not in denied:
             questions.append("若方便，请用文字描述舌苔的颜色和厚薄。")
     elif "失眠" in symptoms or "睡眠" in symptoms:
@@ -1071,7 +1080,7 @@ def instrument(name: str, function):
             context.check()
             if name in {"search", "knowledge_search"}:
                 context.budget.consume("tool_calls")
-            if name == "revise_formula" or (name == "formula" and state.get("safety_errors")):
+            if not state.get("architecture_version") and (name == "revise_formula" or (name == "formula" and state.get("safety_errors"))):
                 context.budget.consume("candidate_revisions")
             if role in {"bianzheng", "formula", "herb"}:
                 for store in (context.stage_artifacts, context.stage_observations, context.stage_visible, context.stage_sources):
@@ -1085,7 +1094,7 @@ def instrument(name: str, function):
 
         try:
             if context and context.emit:
-                if name == "revise_formula" or (name == "formula" and state.get("safety_errors")):
+                if not state.get("architecture_version") and (name == "revise_formula" or (name == "formula" and state.get("safety_errors"))):
                     context.emit("candidate.started", {"text": state.get("diagnosis", ""), "revision": True})
                 if name == "reviewer" or (name == "safety" and state.get("workflow_mode") == "fixed"):
                     context.emit("candidate.completed", {"text": state.get("diagnosis", "") + "\n\n## 候选方剂\n" + render_plan(state["treatment_plan"]),
@@ -1145,7 +1154,7 @@ def instrument(name: str, function):
     return execute
 
 
-def build_graph(mode: str):
+def build_legacy_graph(mode: str):
     from .knowledge import search_knowledge, answer_knowledge
     graph = StateGraph(FlowState)
     graph.add_node("prepare", instrument("prepare", prepare))
@@ -1225,7 +1234,15 @@ def build_graph(mode: str):
     return graph
 
 
+def build_graph(mode: str = "multi"):
+    # Legacy mode is accepted at the boundary, never a production graph selector.
+    from .consultation.graph import build
+    import sys
+    return build(sys.modules[__name__])
+
+
 LABELS = {
+    "orchestrator": "阶段调度与交接",
     "episode_resolve": "确认本次病程",
     "knowledge_search": "知识检索", "knowledge_answer": "知识解答",
     "prepare": "资料准备", "document_parse": "文档解析", "subject_resolve": "确认问诊对象", "profile_load": "加载本人画像",
@@ -1243,17 +1260,11 @@ LABELS = {
 async def run_flow(thread_id: str, mode: str, message: str, profile: dict, file_text: str, user_id: str, run_id: str):
     async with AsyncSqliteSaver.from_conn_string(str(CHECKPOINT_PATH)) as saver:
         graph = build_graph(mode).compile(checkpointer=saver)
-        previous = one("SELECT id FROM chat_runs WHERE thread_id=? AND status='completed' ORDER BY created_at DESC LIMIT 1", (thread_id,))
-        prior = (await graph.aget_state({"configurable": {"thread_id": previous["id"]}})).values if previous else {}
-        # Import legacy thread checkpoints only when there is no completed run.
-        if not previous:
-            prior = (await graph.aget_state({"configurable": {"thread_id": thread_id}})).values
-        # Import only current-thread checkpoint fields declared by this workflow.
-        # Retired cross-session summary channels cannot survive legacy checkpoints.
-        prior = {key: value for key, value in prior.items() if key in FlowState.__annotations__}
-        state = {**prior, "workflow_mode": mode, "message": message, "profile": profile, "file_text": model_excerpt(file_text),
+        # Business-store facts and inquiry bindings are the only cross-run input.
+        # Unique run IDs isolate new checkpoints from every historical graph.
+        state = {"workflow_mode": "multi", "message": message, "profile": profile, "file_text": model_excerpt(file_text),
                  "thread_id": thread_id, "user_id": user_id, "run_id": run_id}
-        config = {"configurable": {"thread_id": run_id}, "recursion_limit": 50}
+        config = {"configurable": {"thread_id": run_id}, "recursion_limit": 100}
         attempts = {}
         async for kind, data in graph.astream(state, config=config, stream_mode=["custom", "updates"]):
             if kind == "custom":

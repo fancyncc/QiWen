@@ -96,6 +96,9 @@ export function useChat(threadId: string, initialMessages: MessageItem[] = [], m
                   : event.type === "token" ? { ...item, content: item.content + event.content }
                     : { ...item, stages: reduceStages(item.stages ?? [], event) });
               });
+            } else if (event.type === "workflow_progress") {
+              setMessages((items) => items.map((item, index) => index === items.length - 1
+                ? { ...item, workflowProgress: { ...item.workflowProgress, ...event.progress } } : item));
             } else if (event.type === "done") {
               setMessages((items) => items.map((item, index) => index === items.length - 1
                 ? { ...item, notes: event.notes, elapsedMs: event.elapsed_ms, flow: event.flow } : item));
@@ -180,6 +183,9 @@ export function useChat(threadId: string, initialMessages: MessageItem[] = [], m
                   }
                   return copy;
                 });
+              } else if (ev.type === "workflow_progress") {
+                setMessages((items) => items.map((item, index) => index === items.length - 1
+                  ? { ...item, workflowProgress: { ...item.workflowProgress, ...ev.progress } } : item));
               } else if (ev.type === "done") {
                 const tid = ev.thread_id || currentThreadId;
                 if (ev.thread_id) setCurrentThreadId(ev.thread_id);

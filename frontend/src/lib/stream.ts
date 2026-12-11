@@ -1,6 +1,7 @@
 import { useAuthStore } from "@/stores/auth";
 import type { ChatRequest, ChatStreamEvent } from "./types";
 import { errorMessage, mapNote, mapStage } from "./backend-contract";
+import { workflowProgress } from "./workflow-events";
 
 /**
  * SSE 流式对话：POST /api/chat?stream=true
@@ -156,6 +157,8 @@ export async function streamChat(req: ChatRequest, opts: StreamOptions): Promise
         try {
           const parsed = JSON.parse(dataLine);
           const payload = parsed.payload ?? parsed;
+          const progress = workflowProgress(parsed.type, payload);
+          if (progress) emit({ type: "workflow_progress", progress });
           if (parsed.type === "stage") {
             emit({
               type: "stage",

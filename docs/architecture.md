@@ -1,6 +1,8 @@
 # 岐问架构
 
-上下文由 `context.py` 的 ContextBundle 共用于 fixed 和 multi；`context_budget.py` 在实际模型请求前保护预算。`thread_safety_state` 与 `consultation_episodes` 只保存同会话问诊事实、待答项与病程摘要；`knowledge_topics` 承接同会话公开知识话题。跨会话只使用手填及明确确认的用户画像。旧摘要、向量、词索引与控制表兼容保留，退出生成和召回。`checkpoint_retention.py` 保留最近恢复点及有限排障运行。详见 [context_memory_plan.md](context_memory_plan.md)。
+生产入口已统一为 Workflow 下由 Orchestrator 顺序调度的辨证→方剂→本草→审核主链。实际流程见 [Agent 文档](agent.md)，逐字段约束见 [导出 Schema](unified_workflow_contracts.schema.json)，设计依据见 [架构方案](unified_workflow_design.md)。
+
+上下文由 `context.py` 的 ContextBundle 用于统一主链；`context_budget.py` 在实际模型请求前保护预算。`thread_safety_state` 与 `consultation_episodes` 只保存同会话问诊事实、待答项与病程摘要；`knowledge_topics` 承接同会话公开知识话题。跨会话只使用手填及明确确认的用户画像。旧摘要、向量、词索引与控制表兼容保留，退出生成和召回。`checkpoint_retention.py` 保留最近恢复点及有限排障运行。详见 [context_memory_plan.md](context_memory_plan.md)。
 
 本文描述当前工作区的模块职责。运行步骤见 [deployment.md](deployment.md)，问答节点见 [agent.md](agent.md)，接口契约见 [api.md](api.md)。
 
@@ -32,7 +34,9 @@ flowchart LR
 | `frontend/src/lib/api.ts`、`backend-contract.ts`、`stream.ts` | 请求、后端字段适配、SSE 解析；正文以 `answer.final` 为准 |
 | `frontend/src/hooks/useChat.ts`、`stores/auth.ts` | 对话状态、停止操作、历史恢复与登录状态 |
 | `backend/app/main.py`、`auth.py` | API、身份与资源归属、附件解析、最终事务提交 |
-| `backend/app/workflow.py`、`agents/` | fixed 节点与 multi LangGraph Agent 子图、路由、重试、上下文预算 |
+| `backend/app/workflow.py`、`consultation/graph.py` | 唯一生产图、前置门禁和固定主链；旧图只供显式历史单元检查 |
+| `backend/app/consultation/` | 严格契约、固定阶段调度、真实产物、事实/证据快照及持久化 |
+| `backend/app/verification/` | 冻结交付、独立审核、发现、后缀返工、发布能力与事务许可 |
 | `backend/app/runs.py`、`model.py` | 运行管理、取消、事件持久化、异步模型调用与用量记录 |
 | `backend/app/safety_context.py`、`safety_store.py`、`preflight.py`、`symptoms.py` | 患者事实、跨轮追问、预审、画像确认与症状解析 |
 | `backend/app/safety.py`、`prescription.py` | 药名归一化、配伍与过敏规则、剂量证据和审查指纹 |
@@ -54,7 +58,7 @@ flowchart LR
 | 历史摘要 | `profile_memories` 仅兼容保留旧数据，不生成、不召回、不注入模型 |
 | 病程摘要与知识话题 | `consultation_episodes`、`knowledge_topics`；仅成功提交更新，临床事实和知识话题独立保存 |
 | 记忆控制与相关索引 | `memory_controls` 保留旧修订及禁用状态，`memory_terms` 保留旧数据但不再回填或查询 |
-| 候选、审查与事件 | `candidates`、`run_events`；拒绝版本独立保存，普通历史读取最终消息 |
+| 候选、审查与事件 | `candidates` 区分 answer/plan/legacy；consultation_tasks、consultation_artifacts、workflow_decisions、run_evidence、tool_observations 保存执行证据；review_packages、review_attempts、review_findings、release_permits 保存冻结验收及许可；普通历史只展示最终消息 |
 | 上传文件 | 数据目录 `uploads/` 与有归属保护的数据库记录 |
 | 古籍向量与模型缓存 | 可重建的检索数据与 `models/` 缓存；不能替代业务库中的来源正文 |
 

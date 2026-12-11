@@ -69,6 +69,8 @@ def run_scenarios(client, limit=None, modes=("fixed", "multi")) -> dict:
                                         return [], {"warning": "", "selected": []}
                                     stack.enter_context(patch.object(workflow, "retrieve_classics", empty))
                                     stack.enter_context(patch.object(knowledge, "retrieve_classics", empty))
+                                    from app.agents import tools as agent_tools
+                                    stack.enter_context(patch.object(agent_tools, "retrieve_classics", empty))
                                 files = []
                                 for index, text in enumerate(step.get("attachments", [])):
                                     upload = client.post("/api/upload", headers=headers, files={"file": (
@@ -102,6 +104,7 @@ def run_scenarios(client, limit=None, modes=("fixed", "multi")) -> dict:
                         assert not set(step.get("denied", [])) & set(data.get("symptoms", [])), "negative_symptoms"
                         starts = {e.get("stage") for e in data.get("trace", {}).get("events", []) if e.get("status") == "start"}
                         assert not set(step.get("forbidden_stages", [])) & starts, "forbidden_stage"
+                        assert set(step.get("required_stages", [])) <= starts, "required_stage"
                         if step.get("prior_source"):
                             assert first_sources[key] in admitted, "prior_fact_source_retained"
                         if data.get("run_id"):

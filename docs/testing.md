@@ -1,5 +1,9 @@
 # 测试与测评
 
+统一架构的专门回归位于 `backend/tests/test_sequential_workflow.py`：固定顺序、知识/临床四阶段、真实空候选、暂停与续答、审核后缀返工、正文/卡片/画像/来源变化、审核必查项、归属隔离、许可重放、终态签发、审核中取消及级联清理。native / JSON 两种审核协议使用 `httpx.MockTransport` 检查真实请求封装和默认 32768/4096 预算，不访问付费模型。前端 `WorkflowVerification.test.tsx` 验证模板不冒充主链验收、未执行阶段的展示和进度事件的元数据边界。
+
+字段文档可再现：`$env:PYTHONPATH='backend'; .\.venv\Scripts\python.exe -m scripts.export_consultation_schema --check`。不一致时重新导出并审核差异。实际测试和部署结果见 [统一工作流验收记录](unified_workflow_validation.md)。旧 fixed/multi 测评参数目前是同一架构的兼容入口，不能再解释为架构 A/B 比较；新配对报告明确阻止这种结论。
+
 `backend/tests/test_context_memory_plan.py` 覆盖请求前预算、工具协议、fixed/multi 输入一致、时长来源、同会话长间隔与新病程、知识插问、旧控制版本及检查点清理。`test_memory.py` 覆盖两种模式下新会话只读画像、同会话问诊连续性、旧摘要不注入、不生成新跨会话摘要、展示接口撤除与删除权限。面板测试随面板移除；保留画像与聊天测试。测试不验证真实提供商的医学回答质量。
 
 本文说明岐问的工程回归、六维测评和部署验收。所有命令均从项目根目录 `D:\Program Data\CursorProjects\QiWen` 执行，PowerShell 示例不包含任何真实凭据。

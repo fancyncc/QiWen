@@ -150,26 +150,13 @@ def test_api_repeated_optional_question_finishes_specialists_and_survives_reload
         artifact = ask("" if converged else question)
         artifact.update(status="completed" if converged else "need_user_input", summary="已有失眠疲劳支持初步分析。",
                         uncertainties=["舌脉未确认"], evidence_ids=[])
-        if mode == "fixed":
-            artifact["questions"] = [] if converged else [question]
-            artifact.pop("question")
-            artifact.pop("evidence_ids")
         return artifact
     async def graph(**kwargs):
         if kwargs["role"] == "bianzheng":
             kwargs["mock_planner"] = lambda *_: {"final": ask(question)}
         return await original(**kwargs)
     monkeypatch.setattr(model, "acomplete_json", complete)
-    if mode == "multi":
-        monkeypatch.setattr(multi, "run_agent_graph", graph)
-    else:
-        original_fixed = workflow.bianzheng
-        async def fixed(state):
-            with monkeypatch.context() as local:
-                local.setattr(workflow, "MODEL_MODE", "live")
-                return await original_fixed(state)
-        monkeypatch.setattr(workflow, "bianzheng", fixed)
-        monkeypatch.setattr(workflow, "acomplete_json", complete)
+    monkeypatch.setattr(multi, "run_agent_graph", graph)
     with TestClient(app) as client:
         token, uid = register(client, "converge_" + uuid4().hex[:8])
         h = auth(token)
@@ -181,10 +168,10 @@ def test_api_repeated_optional_question_finishes_specialists_and_survives_reload
         second = client.post("/api/chat", headers=h, json={"thread_id": tid, "message": "有，舌苔泛白"}).json()
         assert second["intent_type"] == "diagnose", second
         stages = {e["stage"] for e in second["trace"]["events"]}
-        assert {"formula", "safety"} <= stages
-        if mode == "multi":
-            assert {"herb", "reviewer"} <= stages
-        assert "处方参考" in second["response"] and "安全说明" in second["response"]
+        assert {"formula", "herb", "reviewer"} <= stages
+        from app.prescription_reference import render_reference
+        assert "处方参考" in render_reference(second["flow"]["prescription_reference"])
+        assert "安全说明" in render_reference(second["flow"]["prescription_reference"])
         assert second["message"]["prescription"] is None and not second["message"]["prescription_review"]["approved"]
         saved = safety_store.load_state(uid, tid)["clinical"]["self"]
         assert not saved["pending_question"]

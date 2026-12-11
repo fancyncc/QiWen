@@ -78,7 +78,7 @@ def test_both_complete_workflows_recover_once_or_stop_before_experts(monkeypatch
         stages = {event["stage"] for event in data["trace"]["events"]}
         if recovers:
             assert data["intent_type"] == "diagnose"
-            assert {"pre_safety", "inquiry", "bianzheng", "formula", "safety"} <= stages
+            assert {"pre_safety", "inquiry", "bianzheng", "formula", "herb", "reviewer"} <= stages
             if mode == "multi":
                 assert {"herb", "reviewer"} <= stages
         else:

@@ -185,11 +185,12 @@ def test_expanded_catalog_aliases_keep_original_evidence(text, positive):
 
 
 def test_unmapped_symptom_is_confirmed_and_searched_without_inventing_translation(monkeypatch):
+    from app.agents import tools as agent_tools
     calls = []
     async def capture(plan):
         calls.append(plan)
         return [], {"warning": ""}
-    monkeypatch.setattr(workflow, "retrieve_classics", capture)
+    monkeypatch.setattr(agent_tools, "retrieve_classics", capture)
     with TestClient(app) as client:
         token, _ = register(client, "unmapped_" + uuid4().hex[:8])
         first = chat(client, auth(token), "我有头皮发紧三天")

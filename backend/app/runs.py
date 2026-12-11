@@ -50,6 +50,7 @@ class Run:
                    "notes": result.get("consultation_notes", []), "message": answer, "trace": trace,
                    "flow": trace.get("presentation")}
         payload.update(stop_reason=trace.get("stop_reason", {}), budget=trace.get("budget", {}))
+        payload.update({key: result.get(key) for key in ("architecture_version", "policy_version", "verification", "plan_candidate_id") if key in result})
         return {**payload, "candidate_id": self.candidate_id, "sequence": self.sequence + 1,
                 "type": "answer.final", "payload": payload}
 
@@ -59,10 +60,11 @@ class Run:
         payload = payload or {}
         if event_type == "candidate.started":
             self.candidate_id = str(uuid4())
+            self.context.answer_candidate_id = self.candidate_id
             self.candidate_status = "generating"
             self.candidate_content = payload.get("text", "")
             with connection() as db:
-                db.execute("INSERT INTO candidates(id,run_id,status,content,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+                db.execute("INSERT INTO candidates(id,run_id,status,content,kind,created_at,updated_at) VALUES(?,?,?,?, 'answer',?,?)",
                            (self.candidate_id, self.id, "generating", self.candidate_content, now(), now()))
         elif event_type == "candidate.delta":
             if self.candidate_status != "generating":
@@ -121,6 +123,7 @@ class Run:
 
     def telemetry(self):
         return {"run_id": self.id, "events": self.events, "model_calls": self.context.calls,
+                "architecture_version": self.context.architecture_version, "workflow_cursor": self.context.workflow_cursor,
                 "context_usage": self.context.contexts,
                 "budget": self.context.budget.snapshot(), "stop_reason": self.stop_reason,
                 "stage_acceptances": self.context.acceptances,
@@ -175,6 +178,8 @@ def persist_stop(run: Run, status: str):
         changed = db.execute("UPDATE chat_runs SET status=?,telemetry=?,updated_at=? WHERE id=? AND status IN ('running','cancelling')",
                              (status, json.dumps(trace, ensure_ascii=False), now(), run.id)).rowcount
         if changed:
+            from .consultation.store import invalidate_permits
+            invalidate_permits(db, run.id)
             from uuid import uuid4
             db.execute("INSERT INTO messages(id,thread_id,role,content,intent_type,trace,created_at) VALUES(?,?,?,?,?,?,?)",
                        (str(uuid4()), run.thread_id, "assistant",
@@ -231,7 +236,7 @@ async def execute(run: Run, message: str, profile: dict, file_text: str, save):
                          "safety": {key: event["data"].get("safety_state", {}).get(key)
                                     for key in ("subject", "subject_confirmed", "subject_epoch", "subject_evidence", "status", "pending", "version")}}
 
-                if run.candidate_status != "approved":
+                if not event["data"].get("architecture_version") and run.candidate_status != "approved":
                     if run.candidate_status == "rejected":
                         run.emit("candidate.started", {"restricted": True})
                     run.emit("candidate.completed", {"text": event["data"]["response"]})

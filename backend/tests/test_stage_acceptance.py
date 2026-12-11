@@ -140,7 +140,7 @@ def test_commit_rejects_missing_or_stale_receipts(changed):
 def test_fabricated_reference_stops_downstream_and_leaves_facts_uncommitted(monkeypatch, mode):
     async def fabricated(_state):
         return {"diagnosis": "synthetic", "agent_artifacts": {"bianzheng": assessment(evidence_ids=["invented-source"])}}
-    monkeypatch.setattr(workflow if mode == "fixed" else multi, "bianzheng" if mode == "fixed" else "bianzheng_agent", fabricated)
+    monkeypatch.setattr(multi, "bianzheng_agent", fabricated)
     with TestClient(app) as client:
         access, _ = register(client, "stage_" + uuid4().hex[:8])
         headers = auth(access)

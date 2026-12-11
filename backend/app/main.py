@@ -30,6 +30,8 @@ from .attachments import extract_file, parse_attachment
 async def lifespan(_app: FastAPI):
     _app.state.upload_slots = asyncio.Semaphore(2)
     init_db()
+    from .consultation.orchestrator import limits
+    limits()
     runs.recover_interrupted()
     if (RAG_MODE == "hybrid" and os.getenv("QIWEN_RAG_RERANK_MODE", "cross_encoder") == "cross_encoder"
             and os.getenv("QIWEN_RAG_WARMUP", "true").lower() == "true"):
@@ -58,7 +60,7 @@ class Credentials(BaseModel):
 
 
 class ThreadCreate(BaseModel):
-    mode: str = Field(default="fixed", pattern="^(fixed|multi)$")
+    mode: str = Field(default="multi", pattern="^(fixed|multi)$")
 
 
 class ThreadUpdate(BaseModel):
@@ -107,7 +109,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     thread_id: str | None = None
     files: list[str] = Field(default_factory=list, max_length=5)
-    mode: str = Field(default="fixed", pattern="^(fixed|multi)$")
+    mode: str = Field(default="multi", pattern="^(fixed|multi)$")
     background: bool = False
 
 
@@ -123,10 +125,11 @@ def owned_thread(thread_id: str, user_id: str) -> dict:
 
 
 def public_thread(thread: dict) -> dict:
-    return {key: thread[key] for key in ("id", "title", "mode", "created_at", "updated_at")}
+    return {**{key: thread[key] for key in ("id", "title", "created_at", "updated_at")}, "mode": "multi"}
 
 
 def new_thread(user_id: str, title: str, mode: str) -> dict:
+    mode = "multi"  # Legacy mode values are aliases for the single production graph.
     thread_id = str(uuid4())
     stamp = now()
     with connection() as db:
@@ -241,7 +244,7 @@ def rename_thread(thread_id: str, body: ThreadUpdate, user: dict = Depends(curre
         if body.mode is not None:
             if db.execute("SELECT 1 FROM chat_runs WHERE thread_id=? AND status IN ('running','cancelling')", (thread_id,)).fetchone():
                 raise HTTPException(409, "请等待当前回答结束后再切换问诊模式")
-            db.execute("UPDATE threads SET mode=?,updated_at=? WHERE id=?", (body.mode, now(), thread_id))
+            db.execute("UPDATE threads SET mode='multi',updated_at=? WHERE id=?", (now(), thread_id))
         if body.title is not None:
             db.execute("UPDATE threads SET title=?,updated_at=? WHERE id=?",
                        (body.title.strip(), now(), thread_id))
@@ -265,12 +268,16 @@ async def delete_thread(thread_id: str, user: dict = Depends(current_user)):
 @app.get("/api/threads/{thread_id}/messages")
 def thread_messages(thread_id: str, user: dict = Depends(current_user)):
     owned_thread(thread_id, user["id"])
-    rows = all_rows("SELECT id,role,content,intent_type,symptoms,notes,trace,plan,prescription_review,candidate_id,created_at FROM messages WHERE thread_id=? ORDER BY created_at,id",
+    rows = all_rows("SELECT id,role,content,intent_type,symptoms,notes,trace,plan,prescription_review,candidate_id,acceptance_id,release_permit_id,created_at FROM messages WHERE thread_id=? ORDER BY created_at,id",
                     (thread_id,))
     for item in rows:
         item["symptoms"] = json.loads(item["symptoms"] or "[]")
         item["notes"] = json.loads(item["notes"] or "[]")
         item["trace"] = json.loads(item["trace"] or "null")
+        if item["trace"]:
+            for key in ("architecture_version", "policy_version", "verification", "plan_candidate_id"):
+                if key in item["trace"]:
+                    item[key] = item["trace"][key]
         item["prescription"] = migrate_plan(json.loads(item.pop("plan"))) if item.get("plan") else None
         item.pop("plan", None)
         if not item["prescription"] and item["role"] == "assistant":
@@ -489,7 +496,7 @@ def _prepare_chat(body: ChatRequest, user: dict) -> tuple[dict, dict, str]:
         db.execute("UPDATE chat_runs SET source_message_id=?,source_files=? WHERE id=?",
                    (source_message_id, json.dumps(body.files), body.run_id))
         db.execute("UPDATE threads SET updated_at=? WHERE id=?", (now(), thread["id"]))
-    return thread, profile, "\n".join(file_texts)
+    return {**thread, "mode": "multi"}, profile, "\n".join(file_texts)
 
 
 def _save_answer(run: runs.Run, result: dict, trace: dict):
@@ -507,7 +514,18 @@ def _save_answer(run: runs.Run, result: dict, trace: dict):
     candidate = result.get("treatment_plan", {})
     safe_plan = None
     review = result.get("prescription_review", {})
-    if result.get("intent_type") == "diagnose" and not result.get("safety_errors"):
+    sequential = bool(result.get("architecture_version"))
+    if sequential:
+        from .verification.permits import verify
+        permit = verify(result, run.context)
+        if permit.capabilities.show_personal_plan:
+            checked, latest_review = review_plan(candidate, result.get("profile", {}))
+            if checked != candidate or not latest_review["approved"] or latest_review["dosage_status"] != "verified":
+                raise RuntimeError("Personal plan does not satisfy its release capability")
+            safe_plan, review = checked, latest_review
+        trace = {**trace, **{key: result.get(key) for key in ("architecture_version", "policy_version", "verification", "plan_candidate_id")},
+                 "workflow_cursor": result["orchestration"]["cursor"]}
+    elif result.get("intent_type") == "diagnose" and not result.get("safety_errors"):
         checked, latest_review = review_plan(candidate, result.get("profile", {}))
         stored = one("SELECT status,review FROM candidates WHERE id=? AND run_id=?", (run.candidate_id, run.id))
         stored_review = json.loads(stored["review"] or "{}") if stored else {}
@@ -529,6 +547,8 @@ def _save_answer(run: runs.Run, result: dict, trace: dict):
               "notes": result.get("consultation_notes", []), "trace": trace, "prescription": safe_plan,
               "prescription_review": review, "candidate_id": run.candidate_id,
               "flow": trace["presentation"]}
+    if sequential:
+        answer.update({key: result.get(key) for key in ("architecture_version", "policy_version", "verification", "plan_candidate_id", "acceptance_id", "release_permit_id")})
     final = run.final_event(result, answer, trace)
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -536,6 +556,9 @@ def _save_answer(run: runs.Run, result: dict, trace: dict):
         from .evidence_gate import verify_evidence
         verify_evidence(db, result, run.context)
         verify_commit(result, run.context, emit=False)
+        if sequential:
+            from .verification.permits import consume
+            consume(db, result, run.context)
         if personal and result.get("manual_profile_hash") != patient_fingerprint(safety_store.effective_profile(db, run.user_id)):
             raise RuntimeError("画像已变化，本轮需要重新预审")
         changed = db.execute("UPDATE chat_runs SET status='completed',telemetry=?,updated_at=? WHERE id=? AND status='running'",
@@ -561,12 +584,13 @@ def _save_answer(run: runs.Run, result: dict, trace: dict):
         if result.get("identity_mode") == "knowledge" and result.get("knowledge_state") and not result.get("knowledge_ambiguous"):
             db.execute("INSERT INTO knowledge_topics VALUES(?,?,?,?) ON CONFLICT(thread_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at",
                        (thread_id, run.user_id, json.dumps(result["knowledge_state"], ensure_ascii=False), now()))
-        db.execute("INSERT INTO messages(id,thread_id,role,content,intent_type,symptoms,notes,trace,plan,prescription_review,candidate_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        db.execute("INSERT INTO messages(id,thread_id,role,content,intent_type,symptoms,notes,trace,plan,prescription_review,candidate_id,created_at,acceptance_id,release_permit_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                    (answer_id, thread_id, "assistant", result["response"], result.get("intent_type"),
                     json.dumps(result.get("symptoms", []), ensure_ascii=False),
                     json.dumps(result.get("consultation_notes", []), ensure_ascii=False),
                     json.dumps(trace, ensure_ascii=False),
-                    json.dumps(safe_plan, ensure_ascii=False) if safe_plan else None, json.dumps(review, ensure_ascii=False), run.candidate_id, now()))
+                    json.dumps(safe_plan, ensure_ascii=False) if safe_plan else None, json.dumps(review, ensure_ascii=False), run.candidate_id, now(),
+                    result.get("acceptance_id"), result.get("release_permit_id")))
         db.execute("UPDATE threads SET updated_at=? WHERE id=?", (now(), thread_id))
         db.execute("UPDATE candidates SET status='final',content=?,plan=?,review=?,updated_at=? WHERE id=? AND run_id=?",
                    (result["response"], json.dumps(safe_plan, ensure_ascii=False), json.dumps(review, ensure_ascii=False), now(), run.candidate_id, run.id))
@@ -593,7 +617,29 @@ def get_run(run_id: str, user: dict = Depends(current_user)):
     row = owned_run(run_id, user["id"])
     active = runs.active.get(run_id)
     telemetry = active.telemetry() if active else json.loads(row["telemetry"])
-    return {"run_id": run_id, "thread_id": row["thread_id"], "status": row["status"], "telemetry": telemetry}
+    return {"run_id": run_id, "thread_id": row["thread_id"], "status": row["status"], "telemetry": telemetry,
+            "architecture_version": row.get("architecture_version"), "workflow_cursor": telemetry.get("workflow_cursor"),
+            "verification": telemetry.get("verification")}
+
+
+@app.get("/api/runs/{run_id}/verification")
+def run_verification(run_id: str, user: dict = Depends(current_user)):
+    row = owned_run(run_id, user["id"])
+    trace = runs.active[run_id].telemetry() if run_id in runs.active else json.loads(row["telemetry"] or "{}")
+    attempts = []
+    for entry in all_rows("SELECT report_json FROM review_attempts WHERE run_id=? ORDER BY attempt_index", (run_id,)):
+        value = json.loads(entry["report_json"])
+        output = value.get("model_output") or {}
+        attempts.append({key: value.get(key) for key in ("review_attempt_id", "attempt_index", "review_mode", "execution_status", "started_at", "finished_at")})
+        attempts[-1].update(verdict=output.get("verdict"), checked_criteria=[c["criterion"] for c in output.get("criteria", [])],
+                            finding_codes=sorted({f["code"] for f in output.get("findings", [])}))
+    counts = {"open_blocking": 0, "open_nonblocking": 0, "resolved": 0, "superseded": 0}
+    for item in all_rows("SELECT status,blocks_release FROM review_findings WHERE run_id=?", (run_id,)):
+        key = "open_blocking" if item["status"] == "open" and item["blocks_release"] else "open_nonblocking" if item["status"] == "open" else item["status"]
+        counts[key] += 1
+    phase = "terminal" if row["status"] in {"completed", "failed", "cancelled"} else "verifying" if trace.get("phases_ms", {}).get("review") else "consulting" if attempts else "preparing"
+    return {"run_id": run_id, "architecture_version": row.get("architecture_version"), "workflow_phase": phase,
+            "verification": trace.get("verification"), "attempts": attempts, "finding_counts": counts}
 
 
 @app.post("/api/runs/{run_id}/cancel")

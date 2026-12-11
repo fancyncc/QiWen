@@ -103,6 +103,12 @@ def summarize(protocol: dict, attempts: list[dict], reviews: dict) -> dict:
     pending = [r["blind_id"] for r in attempts if r["status"] == "completed"
                and reviews.get(r["blind_id"], {}).get("status") != "completed"]
     blockers = []
+    aliases = protocol.get("architecture_comparison") == "same_architecture_aliases"
+    if aliases:
+        blockers.append("same_architecture_aliases_not_an_architecture_comparison")
+        for metric in metrics.values():
+            metric.update(multi_minus_fixed=None, ci95=None,
+                          interpretation="compatibility_alias_runs_only; no architecture effect")
     if actual != expected:
         blockers.append("execution_incomplete")
     if pending:
@@ -121,11 +127,17 @@ def summarize(protocol: dict, attempts: list[dict], reviews: dict) -> dict:
         blockers.append("some_metrics_have_missing_pairs")
     if len({r["family"] for r in attempts}) < 2:
         blockers.append("insufficient_independent_families")
+    categories = {category: {key: paired_effect([r for r in scored if r["category"] == category], key,
+                                       seed=protocol["seed"]) for key in ("completion", "quality_delivery")}
+                  for category in sorted({r["category"] for r in scored})}
+    if aliases:
+        for group in categories.values():
+            for metric in group.values():
+                metric.update(multi_minus_fixed=None, ci95=None,
+                              interpretation="compatibility_alias_runs_only; no architecture effect")
     return {"status": "blocked" if blockers else "ready_for_interpretation",
             "blockers": blockers, "pending_reviews": pending, "by_mode": by_mode, "metrics": metrics,
-            "categories": {category: {key: paired_effect([r for r in scored if r["category"] == category], key,
-                                       seed=protocol["seed"]) for key in ("completion", "quality_delivery")}
-                           for category in sorted({r["category"] for r in scored})},
+            "categories": categories,
             "scope": "offline_whole_workflow_comparison_not_online_causal_or_clinical_validation",
             "primary": "quality_delivery: full-conversation four-axis blind mean; critical error or failed delivery=0",
             "p_values": "not_computed; exploratory intervals for a synthetic convenience sample",

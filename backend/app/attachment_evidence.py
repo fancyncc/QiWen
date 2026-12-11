@@ -24,6 +24,8 @@ class ReadAttachmentArgs(BaseModel):
 
 
 def selected_uploads(state):
+    if not all(state.get(key) for key in ("run_id", "user_id", "thread_id")):
+        return []
     run = one("SELECT source_files FROM chat_runs WHERE id=? AND user_id=? AND thread_id=? AND status='running'",
               (state.get("run_id", ""), state.get("user_id", ""), state.get("thread_id", "")))
     if not run:

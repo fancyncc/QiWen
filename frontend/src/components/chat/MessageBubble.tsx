@@ -11,6 +11,7 @@ import { PrescriptionCard } from "./PrescriptionCard";
 import { ClinicalPrescription, ClinicalSafety } from "./ClinicalPrescription";
 import { ConsultationTrace } from "./ConsultationTrace";
 import { RunEvidence } from "./RunEvidence";
+import { WorkflowVerification } from "./WorkflowVerification";
 import { FixedWorkflowAnswer, FollowupQuestion, ServiceUnavailableAnswer } from "./FixedWorkflow";
 import { consultationPresentation, consultationSections, presentNote } from "@/lib/consultation-presentation";
 
@@ -146,10 +147,14 @@ export function MessageBubble({
   const [copied, setCopied] = useState(false);
   const resultId = useId();
   const sections = consultationSections(message);
-  const structuredAnswer = Boolean(sections || message.flow?.mode === "fixed" || message.flow?.status === "awaiting_input"
+  const sequential = message.flow?.architecture_version === "workflow_sequential_agents_v1";
+  const structuredAnswer = Boolean(sequential || sections || message.flow?.mode === "fixed" || message.flow?.status === "awaiting_input"
     || message.flow?.status === "unavailable" || message.flow?.intent === "requirements");
   const displayedContent = consultationPresentation(message);
-  const { text: cleaned, herbs } = processContent(displayedContent, isStreaming);
+  const { text: cleaned, herbs } = sequential
+    ? { text: displayedContent, herbs: [] }
+    : processContent(displayedContent, isStreaming);
+  const renderText = (value: string) => sequential ? value : processContent(value).text;
   const isSafety = !isUser && cleaned.includes("安全警告");
   const hasTrace = Boolean(message.stages?.length || message.notes?.length);
   const reference = message.flow?.prescription_reference;
@@ -188,24 +193,33 @@ export function MessageBubble({
           </div>
         )}
         <RunEvidence runId={message.runId} streaming={isStreaming} />
-        <ConsultationTrace
+        <WorkflowVerification flow={message.flow} progress={message.workflowProgress} streaming={isStreaming} />
+        {!sequential && <ConsultationTrace
           stages={message.stages}
           notes={message.notes?.map(presentNote)}
           streaming={isStreaming}
           elapsedMs={message.elapsedMs}
           mode={message.flow?.mode ?? message.mode}
           flow={message.flow}
-        />
+        />}
         <div className={structuredAnswer ? "mt-4 w-full min-w-0 space-y-4 text-sm" : "max-w-[65ch] text-sm"}>
           {message.flow?.status === "unavailable" ? (
             <ServiceUnavailableAnswer body={cleaned} markdown={(value) =>
-              <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{processContent(value).text}</ReactMarkdown>} />
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{renderText(value)}</ReactMarkdown>} />
           ) : message.flow?.status === "awaiting_input" ? (
             <FollowupQuestion body={cleaned} markdown={(value) =>
-              <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{processContent(value).text}</ReactMarkdown>} />
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{renderText(value)}</ReactMarkdown>} />
           ) : message.flow?.mode === "fixed" || message.flow?.intent === "requirements" ? (
             <FixedWorkflowAnswer flow={message.flow} body={cleaned} markdown={(value) =>
-              <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{processContent(value).text}</ReactMarkdown>} />
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{renderText(value)}</ReactMarkdown>} />
+          ) : sequential ? (
+            <>
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
+                {message.content}
+              </ReactMarkdown>
+              {reference && <ClinicalPrescription reference={reference} />}
+              {reference && <ClinicalSafety warnings={reference.safety_warnings} />}
+            </>
           ) : sections ? (
             <>{([
               { key: "diagnosis", title: "辨证结果", text: sections.diagnosis, icon: ClipboardCheck },

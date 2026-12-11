@@ -12,46 +12,40 @@ from test_api import register, auth
 
 
 def test_fixed_plan_is_rule_checked_and_structured_sections_survive_history(monkeypatch):
-    original = workflow._make_plan
-
-    async def plan(state, *, revision=False):
-        result = await original(state, revision=revision)
-        return {**result, "non_drug_advice": ["测试日常建议。"], "medical_guidance": ["测试面诊指引。"]}
-
-    monkeypatch.setattr(workflow, "_make_plan", plan)
     with TestClient(app) as client:
-        token, _ = register(client, "fixed_" + uuid4().hex[:8])
+        token, _ = register(client, 'fixed_' + uuid4().hex[:8])
         h = auth(token)
-        result = client.post("/api/chat", headers=h, json={"mode": "fixed", "message": "本人失眠三天，白天疲劳，不用查古籍"})
-        assert result.status_code == 200
-        data = result.json()
-        stages = [event["stage"] for event in data["trace"]["events"] if event["status"] == "start"]
-        assert "reviewer" not in stages and "formula" in stages and "safety" in stages
-        assert data["flow"]["mode"] == "fixed"
-        assert next(step for step in data["flow"]["steps"] if step["stage"] == "search")["status"] == "skipped"
-        assert [section["id"] for section in data["flow"]["sections"]] == ["diagnosis", "medication", "non_drug", "medical_guidance", "retrieval", "disclaimer"]
-        assert next(section for section in data["flow"]["sections"] if section["id"] == "retrieval")["content"] == "本轮按要求未检索古籍。"
-        assert "本轮按要求未检索古籍。" in data["response"]
-        assert "测试日常建议" in data["response"] and "测试面诊指引" in data["response"]
-        history = client.get(f'/api/threads/{data["thread_id"]}/messages', headers=h).json()
-        assert history[-1]["trace"]["presentation"] == data["flow"]
+        response = client.post('/api/chat', headers=h, json={'mode': 'fixed', 'message': '本人失眠三天，白天疲劳，不用查古籍'})
+        assert response.status_code == 200
+        data = response.json()
+        stages = [e['stage'] for e in data['trace']['events'] if e['status'] == 'start' and e['stage'] in {'bianzheng','formula','herb','reviewer'}]
+        assert stages == ['bianzheng', 'formula', 'herb', 'reviewer']
+        assert data['flow']['mode'] == 'multi' and data['verification']['main_chain_completed']
+        assert data['flow']['sections'] and '本轮按要求未检索古籍' in data['response']
+        assert data['flow']['prescription_reference']['name'] == '酸枣仁汤'
+        assert data['message']['prescription'] is None
+        history = client.get(f"/api/threads/{data['thread_id']}/messages", headers=h).json()
+        assert history[-1]['trace']['presentation'] == data['flow']
 
 
 def test_fixed_clarification_stops_before_plan_and_validation(monkeypatch):
-    async def clarify(state):
-        return {"intent_type": "consult", "clarification_stage": "bianzheng", "response": "请补充主要不适。",
-                "pending_question": "请补充主要不适。", "pending_context": state.get("episode_text", "")}
-
-    monkeypatch.setattr(workflow, "bianzheng", clarify)
+    from app.agents import multi
+    original = multi.run_agent_graph
+    async def clarify(**kwargs):
+        run = await original(**kwargs)
+        if kwargs['role'] == 'bianzheng':
+            run.output.update(status='need_user_input', information_gap='patient', question='请补充主要不适。')
+        return run
+    monkeypatch.setattr(multi, 'run_agent_graph', clarify)
     with TestClient(app) as client:
-        token, _ = register(client, "fixed_pause_" + uuid4().hex[:8])
-        data = client.post("/api/chat", headers=auth(token), json={"mode": "fixed", "message": "本人失眠三天，白天疲劳，不用查古籍"}).json()
-        assert data["intent_type"] == "consult" and data["flow"]["status"] == "awaiting_input"
-        assert "sections" not in data["flow"]
-        statuses = {step["stage"]: step["status"] for step in data["flow"]["steps"]}
-        assert statuses["bianzheng"] == "waiting"
-        assert statuses["formula"] == statuses["safety"] == "not_run"
-        assert data["message"]["prescription"] is None
+        token, _ = register(client, 'fixed_pause_' + uuid4().hex[:8])
+        data = client.post('/api/chat', headers=auth(token), json={'mode':'fixed', 'message':'本人失眠三天，白天疲劳，不用查古籍'}).json()
+        assert data['intent_type'] == 'consult' and data['flow']['status'] == 'awaiting_input'
+        statuses = {s['stage']: s['status'] for s in data['flow']['steps']}
+        assert statuses['bianzheng'] == 'waiting'
+        assert statuses['formula'] == statuses['herb'] == statuses['reviewer'] == 'not_run'
+        assert not data['verification']['main_chain_completed']
+        assert data['message']['prescription'] is None and data['notes'] == []
 
 
 @pytest.mark.parametrize("herbs,retries,expected", [
@@ -123,42 +117,28 @@ def test_fixed_assessment_returns_explicit_clarification_without_treatment(monke
 @pytest.mark.parametrize("answer", ["没有", "不清楚"])
 def test_fixed_clarification_saved_and_short_answer_resumes_analysis(monkeypatch, answer):
     from app import safety_store
-
-    original = workflow.bianzheng
-    calls = []
-    question = "目前是否伴有口渴？"
-
-    async def assess(system, context, **kwargs):
-        calls.append(context)
-        if len(calls) == 1:
-            return {"status": "need_user_input", "conclusion": "", "summary": "", "questions": [question]}
-        assert "上一轮问题与本轮回答" in context and question in context
-        assert f'"answer": "{answer}"' in context and '"answer_message_id": "' in context
-        assert "失眠" in context and "疲劳" in context
-        return {"status": "completed", "conclusion": "基于已知资料的初步分析，未提供的资料保留未知。", "summary": "初步分析。", "questions": []}
-
-    async def live_assessment(state):
-        # Exercise the real assessment contract; all other nodes remain offline.
-        with monkeypatch.context() as scoped:
-            scoped.setattr(workflow, "MODEL_MODE", "openai_compatible")
-            return await original(state)
-
-    monkeypatch.setattr(workflow, "acomplete_json", assess)
-    monkeypatch.setattr(workflow, "bianzheng", live_assessment)
+    from app.agents import multi
+    original = multi.run_agent_graph
+    contexts = []
+    question = '目前是否伴有口渴？'
+    async def ask(**kwargs):
+        run = await original(**kwargs)
+        if kwargs['role'] == 'bianzheng':
+            contexts.append(kwargs['state'])
+            if not kwargs['state'].get('answered_question'):
+                run.output.update(status='need_user_input', information_gap='patient', question=question)
+        return run
+    monkeypatch.setattr(multi, 'run_agent_graph', ask)
     with TestClient(app) as client:
-        token, user_id = register(client, "resume_inquiry_" + uuid4().hex[:8])
+        token, uid = register(client, 'resume_inquiry_' + uuid4().hex[:8])
         h = auth(token)
-        first = client.post("/api/chat", headers=h, json={"mode": "fixed", "message": "本人失眠三天，白天疲劳，不用查古籍"}).json()
-        tid = first["thread_id"]
-        assert first["flow"]["status"] == "awaiting_input"
-        saved = safety_store.load_state(user_id, tid)
-        assert saved["clinical"]["self"]["pending_question"] == "1. " + question
-        assert "formula" not in {event["stage"] for event in first["trace"]["events"]}
-        history = client.get(f"/api/threads/{tid}/messages", headers=h).json()
-        assert history[-1]["trace"]["presentation"]["status"] == "awaiting_input"
-        second = client.post("/api/chat", headers=h, json={"thread_id": tid, "message": answer}).json()
-        assert len(calls) == 2
-        assert second["intent_type"] == "diagnose"
-        assert second["flow"]["status"] != "awaiting_input"
-        assert {"formula", "safety"} <= {event["stage"] for event in second["trace"]["events"]}
-        assert safety_store.load_state(user_id, tid)["clinical"]["self"]["pending_question"] == ""
+        first = client.post('/api/chat', headers=h, json={'mode':'fixed', 'message':'本人失眠三天，白天疲劳，不用查古籍'}).json()
+        tid = first['thread_id']
+        assert first['flow']['status'] == 'awaiting_input'
+        assert safety_store.load_state(uid, tid)['clinical']['self']['pending_question'] == question
+        assert not any(e['stage'] == 'formula' for e in first['trace']['events'])
+        second = client.post('/api/chat', headers=h, json={'thread_id':tid, 'message':answer}).json()
+        assert len(contexts) == 2 and second['verification']['main_chain_completed']
+        saved = safety_store.load_state(uid, tid)['clinical']['self']
+        assert saved['pending_question'] == ''
+        assert saved['inquiry_answers'][-1]['question'] == question and saved['inquiry_answers'][-1]['answer'] == answer

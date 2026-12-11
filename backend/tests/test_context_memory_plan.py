@@ -144,17 +144,21 @@ def test_memory_control_blocks_inflight_republication_and_is_account_scoped(monk
 
 
 def test_knowledge_followup_preserves_topics_without_patient_data(monkeypatch):
+    from app.agents import tools as agent_tools
     captured = []
+    capture_public_turn = True
     async def retrieve(plan):
-        captured.append(plan["semantic_query"])
+        if capture_public_turn:
+            captured.append(plan["semantic_query"])
         return [], {"warning": "", "selected": []}
-    monkeypatch.setattr(knowledge, "retrieve_classics", retrieve)
+    monkeypatch.setattr(agent_tools, "retrieve_classics", retrieve)
     with TestClient(app) as client:
         token, uid = register(client, "topics_" + uuid4().hex[:8])
         h = auth(token)
         thread = client.post("/api/threads", headers=h, json={}).json()["id"]
         client.patch(f"/api/profiles/{uid}", headers=h, json={"history": "private-marker"})
         for question in ("什么是阴虚", "我咳嗽三天，没有发热", "它和阳虚有什么区别", "有哪些古籍出处"):
+            capture_public_turn = question != "我咳嗽三天，没有发热"
             response = client.post("/api/chat", headers=h, json={"thread_id": thread, "message": question})
             assert response.status_code == 200
         assert "阴虚" in captured[-1] and "阳虚" in captured[-1]
@@ -168,13 +172,14 @@ def test_other_discomfort_denial_is_not_a_knowledge_pronoun():
 
 
 def test_cancelled_knowledge_turn_does_not_update_topics(monkeypatch):
+    from app.consultation import knowledge_agents
     import threading
     from concurrent.futures import ThreadPoolExecutor
     entered = threading.Event()
-    async def blocked(state):
+    async def blocked(stage, state):
         entered.set()
         await asyncio.Event().wait()
-    monkeypatch.setattr(knowledge, "answer_knowledge", blocked)
+    monkeypatch.setattr(knowledge_agents, "run", blocked)
     async def retrieve(plan):
         return [], {"warning": ""}
     monkeypatch.setattr(knowledge, "retrieve_classics", retrieve)

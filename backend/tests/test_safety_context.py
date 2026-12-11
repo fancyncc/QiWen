@@ -197,12 +197,11 @@ def test_known_nonherbal_allergy_continues_inquiry_and_analysis_without_personal
         assert third["trace"]["preflight"]["analysis_allowed"]
         assert third["trace"]["safety"]["status"] == "restricted"
         stages = {e["stage"] for e in third["trace"]["events"]}
-        assert stages >= {"inquiry", "bianzheng", "formula", "safety"}
-        assert ("reviewer" in stages) is (mode == "multi")
-        assert "处方参考" in third["response"] and "桂枝汤" in third["response"]
-        assert "参考组成" in third["response"] and "安全说明" in third["response"]
-        assert "青霉素" in third["response"] and "文献参考范围" in third["response"]
+        assert stages >= {"inquiry", "bianzheng", "formula", "herb", "reviewer"}
         reference = third["flow"]["prescription_reference"]
+        from app.prescription_reference import render_reference
+        shown = third["response"] + render_reference(reference)
+        assert all(text in shown for text in ("处方参考", "桂枝汤", "参考组成", "安全说明", "青霉素", "文献参考范围"))
         assert not reference["approved"] and all(item["dosage"]["min"] is None for item in reference["herbs"])
         assert third["message"]["prescription"] is None and not third["message"]["prescription_review"]["approved"]
         assert client.get(f"/api/profiles/{uid}", headers=h).json()["allergies"] == "青霉素"
@@ -406,17 +405,18 @@ def test_explicit_consultation_switch_preserves_separate_safety_questions():
 
 
 def test_portrait_change_during_generation_prevents_commit(monkeypatch):
+    from app.agents import multi
     import asyncio
     import threading
     from concurrent.futures import ThreadPoolExecutor
     entered, release = threading.Event(), threading.Event()
-    original = workflow.formula
+    original = multi.formula_agent
     async def paused(state):
         entered.set()
         while not release.is_set():
             await asyncio.sleep(0.02)
         return await original(state)
-    monkeypatch.setattr(workflow, "formula", paused)
+    monkeypatch.setattr(multi, "formula_agent", paused)
     with TestClient(app) as client, ThreadPoolExecutor() as pool:
         token, user_id = register(client, "race_" + uuid4().hex[:8])
         h = auth(token)

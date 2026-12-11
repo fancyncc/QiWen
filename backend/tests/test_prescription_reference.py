@@ -257,17 +257,14 @@ def test_inquiry_then_unknown_optional_information_keeps_reference_and_risk_expl
         second = client.post("/api/chat", headers=h, json={"thread_id": first["thread_id"], "message": "不清楚"}).json()
         assert second["intent_type"] == "diagnose" and second["flow"]["status"] == "restricted"
         assert conclusion in second["response"]
-        for text in ("处方参考", "酸枣仁汤", "参考组成", "茯苓", "安全说明", "合并用药", "脉象仍未知"):
-            assert text in second["response"]
         reference = second["flow"]["prescription_reference"]
+        for text in ("处方参考", "酸枣仁汤", "参考组成", "茯苓", "安全说明", "合并用药", "脉象仍未知"):
+            assert text in second["response"] + render_reference(reference)
         assert not reference["approved"] and all(item["dosage"]["min"] is None for item in reference["herbs"])
-        assert "文献参考范围" in second["response"] and "本次个人拟用量" in reference["dose_notice"]
+        assert "文献参考范围" in render_reference(reference) and "本次个人拟用量" in reference["dose_notice"]
         assert second["message"]["prescription"] is None
         assert not second["message"]["prescription_review"]["approved"]
         history = client.get(f'/api/threads/{first["thread_id"]}/messages', headers=h).json()
         assert history[-1]["content"] == second["response"]
         assert history[-1]["trace"]["presentation"]["prescription_reference"] == reference
-        if mode == "multi":
-            assert "独立处方参考" in history[-1]["notes"][1]["prescription_advice"]
-        else:
-            assert "独立处方参考" in history[-1]["trace"]["presentation"]["sections"][1]["content"]
+        assert "独立处方参考" in history[-1]["notes"][1]["prescription_advice"]

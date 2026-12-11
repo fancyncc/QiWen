@@ -95,10 +95,11 @@ def test_missing_tongue_pulse_and_classics_do_not_end_known_complaint_flow(monke
             assert "舌象尚未提供" in data["notes"][0]["uncertainties"]
             if formula_has_plan:
                 reference = data["flow"]["prescription_reference"]
-                assert "酸枣仁汤" in data["response"] and "文献参考范围" in data["response"]
+                from app.prescription_reference import render_reference
+                assert "酸枣仁汤" in data["response"] and "文献参考范围" in render_reference(reference)
                 assert not reference["approved"] and all(item["dosage"]["min"] is None for item in reference["herbs"])
             else:
-                assert "prescription_reference" not in data["flow"] and not contains_dosing(data["response"])
+                assert not data["flow"].get("prescription_reference") and not contains_dosing(data["response"])
             assert data["message"]["prescription"] is None and not data["message"]["prescription_review"]["approved"]
             assert any(f.get("duration_text") == "一个星期" for f in data["trace"]["inquiry"]["facts"])
         history = client.get(f"/api/threads/{tid}/messages", headers=h).json()

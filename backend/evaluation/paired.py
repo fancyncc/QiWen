@@ -267,6 +267,7 @@ def run(args) -> int:
     folder.mkdir(parents=True, exist_ok=False)
     clean = redactor()
     protocol = {"version": 1, "rubric_version": RUBRIC_VERSION, "profile": args.profile,
+                "architecture_comparison": "same_architecture_aliases",
                 "seed": args.seed, "repeats": args.repeats, "limit": args.limit,
                 "dataset": audit, "selected_families": len({c.family for c in cases}),
                 "cases": [c.model_dump() for c in cases], "schedule": plan,

@@ -17,7 +17,7 @@ from .config import API_BASE, API_KEY, MODEL_MODE, MODEL_NAME, TOOL_PROTOCOL
 from .prescription import CandidatePlan
 from .run_budget import RunBudget, RunBudgetExceeded
 
-ROLES = ("inquiry", "knowledge", "safety_preflight", "summary", "profile_extraction", "retrieval_evaluation",
+ROLES = ("orchestrator", "inquiry", "knowledge", "safety_preflight", "summary", "profile_extraction", "retrieval_evaluation",
          "query_rewrite", "bianzheng", "formula", "herb", "synthesis", "reviewer")
 
 # In-process test hook only. No HTTP/config switch and no prompt persistence.
@@ -41,6 +41,9 @@ class InvocationContext:
     stage_observations: dict = field(default_factory=dict, repr=False)
     stage_visible: dict = field(default_factory=dict, repr=False)
     stage_sources: dict = field(default_factory=dict, repr=False)
+    architecture_version: str | None = None
+    workflow_cursor: dict | None = field(default=None, repr=False)
+    answer_candidate_id: str | None = None
     cancelled: bool = False
     emit: Callable | None = None
     observer: Callable | None = field(default_factory=lambda: input_observer.get(), repr=False)
@@ -191,7 +194,7 @@ async def acomplete(system: str, user: str, *, role: str = "inquiry", schema: ty
         if not url.endswith("/chat/completions"):
             url += "/chat/completions"
         if schema:
-            system += "\n只输出 JSON 对象，不要 Markdown。JSON Schema：" + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+            system += "\n只输出 JSON 对象，不要 Markdown。JSON Schema：" + json.dumps(schema.model_json_schema(), ensure_ascii=False, separators=(",", ":"))
         payload = {"model": config.model, "temperature": 0.2,
                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         from .context_budget import budget_request

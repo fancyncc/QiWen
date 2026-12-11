@@ -17,7 +17,7 @@
 | POST /register、/login | username、password；返回 access_token、token_type、user.id 与 user.username |
 | GET /me | 当前用户 id、username；画像请求使用此 id |
 | GET /threads | 本人会话列表：id、title、mode、created_at、updated_at |
-| POST /threads | 请求 mode，默认 fixed；标题通过 PUT 修改 |
+| POST /threads | mode 默认 multi；fixed/multi 都进入统一四阶段图；标题通过 PUT 修改 |
 | PUT /threads/{id} | 请求 title，不是 new_title |
 | DELETE /threads/{id} | 204 空响应；清理会话消息、运行和检查点 |
 | GET /threads/{id}/messages | 返回 role、content、notes、trace、prescription 等持久化字段 |
@@ -35,13 +35,21 @@
 
 ## 请求与错误约束
 
-聊天请求的 `message` 为 1～4000 字符；`files` 最多 5 个本人上传记录 ID。`run_id` 可省略由服务端生成，显式提供时为 8～64 位字母、数字、下划线或连字符。`mode` 只接受 fixed / multi，新会话默认 fixed，已有会话以存储模式为准。同一会话的活动运行或重复 run_id 返回 409。
+聊天请求的 `message` 为 1～4000 字符；`files` 最多 5 个本人上传记录 ID。`run_id` 可省略由服务端生成，显式提供时为 8～64 位字母、数字、下划线或连字符。`mode` 兼容 fixed / multi，统一映射为 multi，均使用 workflow_sequential_agents_v1；客户端不能选择或关闭末端审核。同一会话的活动运行或重复 run_id 返回 409。
 
 会话 `title` 为 1～80 字符。画像 constitution、allergies、history 长度上限分别为 500、500、1000；PATCH 可携带非负 revision，字段不能为 null。画像确认每批 1～30 项，冲突或版本变化需刷新后重试。文件支持带文本 PDF、DOCX、UTF-8 TXT，单文件不超过 10 MB；扫描 PDF 不支持 OCR。
 
 401 表示登录凭据无效；跨用户画像访问为 403，不存在或不属于用户的会话、附件与运行为 404；版本、运行冲突为 409；字段不合规为 422。返回 204 的删除请求不读取 JSON。
 
 ## SSE 与候选协议
+
+统一架构的最终响应、消息及历史新增 `architecture_version`、`policy_version`、`plan_candidate_id`、`acceptance_id`、`release_permit_id` 与 `verification`。顶层 `candidate_id` 仍是整份输出候选 ID；`plan_candidate_id` 是临床候选，可能为空。`prescription` 只有实际发布能力和既有个人处方/剂量门禁全部通过才有值，文献卡片使用冻结的 `flow.prescription_reference`。
+
+`verification` 包含 `schema_version`、`status`、`review_mode`、`main_chain_completed`、`stage_order`、`acceptance_id`、`review_attempt_id`、`release_status`、`checked_criteria`、`warning_codes`、`repair_rounds`、`verified_at`。状态与实际阶段来自执行记录，不从正文或专家名称推测。模板追问/风险提示的 `review_mode=deterministic_template` 且 `main_chain_completed=false`，不能显示为完整四阶段验收。
+
+`GET /api/runs/{id}/verification` 仅限运行所有者，返回审核尝试、发现代码、返工、裁定和许可的元数据摘要，不返回审查包、患者原文或提示词。具体返回字段见 `backend/app/main.py`，内部完整类型见 [JSON Schema](unified_workflow_contracts.schema.json)。
+
+新增元数据事件：`orchestrator.decision`、`workflow.stage_changed`、`task.started/completed`、`artifact.invalidated`、`verification.started/completed`、`acceptance.decided`、`repair.started`。事件中的 ID、枚举、计数和摘要用于展示进度；正文和卡片只以事务提交后的 `answer.final` 为准。取消、失败和重复许可均不能产生第二份最终答复。
 
 `GET /api/runs/{run_id}/replay` 提供当前用户所属运行的只读、脱敏事件回放；支持 `after_sequence` 和 `limit` 分页。返回按序事件、模型故障摘要、阶段验收、预算与停止原因，省略患者原文、提示词、工具正文和凭据。该接口不执行模型或工具，也不写业务状态。完整字段及合成夹具回放见 [运行预算与阶段验收](harness.md)。
 

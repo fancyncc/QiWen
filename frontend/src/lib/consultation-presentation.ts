@@ -31,6 +31,7 @@ export function publicWarnings(values: string[]): string[] {
 }
 
 export function consultationSections(message: MessageItem): { diagnosis: string; advice: string; herbs?: string } | null {
+  if (message.flow?.architecture_version === "workflow_sequential_agents_v1") return null;
   if (message.role === "user" || message.flow?.status === "awaiting_input" || message.flow?.status === "unavailable"
     || message.flow?.intent === "requirements" || message.intent_type === "consult") return null;
   const diagnosis = message.notes?.find((note) => /辨证/.test(note.specialist));
@@ -47,6 +48,7 @@ export function consultationSections(message: MessageItem): { diagnosis: string;
 
 export function consultationPresentation(message: MessageItem): string {
   if (message.role === "user") return message.content;
+  if (message.flow?.architecture_version === "workflow_sequential_agents_v1") return message.content + prescriptionText(message);
   if (message.flow?.mode === "fixed" && message.flow.sections?.length) {
     return message.flow.sections.map((section) => `## ${section.title}\n\n${section.content}${section.id === "medication" ? prescriptionText(message) : ""}`).join("\n\n");
   }

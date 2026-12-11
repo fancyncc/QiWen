@@ -243,6 +243,8 @@ def init_db() -> None:
         init_schema(db)
         from .corpus_seed import seed_bundled_corpus
         seed_bundled_corpus(db)
+        from .consultation.store import init_schema as init_consultation_schema
+        init_consultation_schema(db)
         backfill_catalog(db)
         # Legacy memory tables are preserved for explicit deletion only; no index backfill.
 

@@ -9,11 +9,14 @@ from .stage_acceptance import STAGES, STATUSES, REASONS
 
 
 NODES = STAGES | {"prepare", "document_parse", "profile_load", "subject_resolve", "episode_resolve",
+    "orchestrator", "orchestrator_start", "execute_stage", "auxiliary",
     "pre_safety", "inquiry", "main_route", "rag_decision", "search", "evaluate_retrieval", "rewrite_query",
     "evidence_ready", "revise_formula", "synthesis", "context_budget", "episode_write", "knowledge_search", "knowledge_answer"}
 TOOLS = {"get_patient_profile", "search_classics", "search_formulas", "lookup_herb", "get_dosage_evidence",
-         "check_herb_compatibility", "check_user_risks"}
+         "check_herb_compatibility", "check_user_risks", "read_review_evidence", "read_review_artifact", "verify_review_candidate", "verify_review_citations"}
 TYPES = {"candidate.started", "candidate.delta", "candidate.completed", "review.started", "review.approved",
+         "orchestrator.decision", "workflow.stage_changed", "task.started", "task.completed", "artifact.invalidated",
+         "verification.started", "verification.completed", "acceptance.decided", "repair.started",
          "review.rejected", "stage", "phase", "agent.action", "agent.observation", "agent.completed",
          "stage.acceptance", "answer.final", "run.failed", "run.cancelled"}
 STOP_CODES = {"completed", "needs_input", "insufficient_evidence", "safety_restricted", "model_unavailable",
@@ -109,6 +112,22 @@ def replay(row: dict, events: list[dict], *, after_sequence=0, limit=1000) -> di
                         status=enum(observation.get("status"), {"success", "failed"}))
         elif kind in {"run.failed", "run.cancelled", "answer.final"}:
             item["stop_reason"] = stop_summary(payload.get("stop_reason", trace.get("stop_reason")))
+        elif kind == "workflow.stage_changed":
+            item.update(from_stage=enum(payload.get("from_stage"), STAGES), to_stage=enum(payload.get("to_stage"), STAGES | {"finished"}),
+                        trigger=enum(payload.get("trigger"), {"normal_advance", "review_repair", "final_release"}))
+        elif kind == "orchestrator.decision":
+            item.update(stage=enum(payload.get("current_stage"), STAGES),
+                        action=enum(payload.get("action"), {"dispatch_current", "advance", "pause", "retry_current", "apply_review_repair", "finalize"}))
+        elif kind in {"task.started", "task.completed", "repair.started"}:
+            item.update(stage=enum(payload.get("expert", payload.get("target_stage")), STAGES | {"synthesis"}),
+                        repair_round=number(payload.get("repair_round")))
+        elif kind in {"verification.started", "verification.completed"}:
+            item.update(review_mode=enum(payload.get("review_mode", "agent"), {"agent", "deterministic_template"}),
+                        verdict=enum(payload.get("verdict"), {"pass", "revise", "needs_input", "reject"}),
+                        execution_status=enum(payload.get("execution_status", "running"), {"running", "completed", "unavailable", "invalid_output", "cancelled"}))
+        elif kind == "acceptance.decided":
+            item.update(action=enum(payload.get("action"), {"release", "repair", "ask_user", "restrict", "abort"}),
+                        repair_round=number(payload.get("repair_round")))
         timeline.append(item)
     has_more = len(events) > limit
     if not after_sequence and not has_more:

@@ -69,6 +69,23 @@ def fixed_sections(state: dict, *, legacy: bool = False) -> tuple[list[dict], st
 
 
 def build_presentation(state: dict, trace: dict, *, legacy: bool = False) -> dict:
+    if state.get("architecture_version") and state.get("frozen_presentation"):
+        # Clinical content is the audited snapshot. Only execution metadata is
+        # projected here; never query sources to rebuild cards after review.
+        from .consultation.contracts import ARCHITECTURE, ORDER, FrozenPresentation
+        frozen = FrozenPresentation.model_validate(state["frozen_presentation"]).model_dump()
+        verification = state.get("verification", {})
+        status = {"complete": "answered" if state.get("identity_mode") == "knowledge" or state.get("intent_type") == "requirements" else "completed",
+                  "limited": "restricted", "awaiting_input": "awaiting_input", "blocked_notice": "blocked"}.get(verification.get("release_status"), "failed")
+        if "preflight_unavailable" in state.get("preflight", {}).get("risk_categories", []):
+            status = "unavailable"
+        cursor = state.get("orchestration", {}).get("cursor", {})
+        actual = {row["stage"]: row for row in cursor.get("completed_stage_refs", []) if row["lifecycle"] == "active"}
+        labels = {"bianzheng": "辨证", "formula": "方剂", "herb": "本草", "reviewer": "审核验收"}
+        steps = [{"stage": stage, "label": labels[stage], "status": "waiting" if cursor.get("current_stage") == stage and cursor.get("stage_status") == "awaiting_input"
+                  else "done" if stage in actual else "not_run", **({"outcome": actual[stage]["outcome"]} if stage in actual else {})} for stage in ORDER]
+        return {"mode": "multi", "architecture_version": ARCHITECTURE, "intent": state.get("intent_type", ""), "status": status,
+                "steps": steps, "legacy": False, **frozen, "verification": verification}
     mode = trace.get("mode", state.get("workflow_mode", "fixed"))
     intent = state.get("intent_type", "")
     preflight = state.get("preflight") or trace.get("preflight", {})

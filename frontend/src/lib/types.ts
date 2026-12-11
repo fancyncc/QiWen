@@ -24,6 +24,7 @@ export interface ThreadInfo {
 }
 
 export interface MessageItem {
+  workflowProgress?: WorkflowProgress;
   runId?: string;
   role: "user" | "assistant";
   content: string;
@@ -38,16 +39,39 @@ export interface MessageItem {
 }
 
 export interface WorkflowPresentation {
+  architecture_version?: "workflow_sequential_agents_v1";
+  verification?: PublicVerification;
   mode: "fixed" | "multi";
   intent: string;
   status: "awaiting_input" | "blocked" | "answered" | "restricted" | "completed" | "cancelled" | "failed" | "unavailable";
   steps: { stage: string; label: string; status: string; outcome?: string }[];
   compatibility: { status: string; personal_plan_approved?: boolean; dosage_status?: string };
-  sections?: { id: string; title: string; content: string }[];
+  sections?: { id?: string; section_id?: string; kind?: string; title: string; content: string }[];
   diagnosis_details?: string;
   legacy?: boolean;
   prescription_reference?: PrescriptionReference;
   safety_warnings?: string[];
+}
+
+export interface PublicVerification {
+  schema_version: 1;
+  status: "passed" | "limited" | "awaiting_input" | "blocked" | "legacy_unknown";
+  review_mode: "agent" | "deterministic_template" | "legacy";
+  main_chain_completed: boolean | null;
+  stage_order: ("bianzheng" | "formula" | "herb" | "reviewer")[] | null;
+  acceptance_id: string | null;
+  review_attempt_id: string | null;
+  release_status: "complete" | "limited" | "awaiting_input" | "blocked_notice" | null;
+  checked_criteria: string[];
+  warning_codes: string[];
+  repair_rounds: number;
+  verified_at: string | null;
+}
+
+export interface WorkflowProgress {
+  current_stage?: "bianzheng" | "formula" | "herb" | "reviewer" | "finished";
+  repair_rounds?: number;
+  review_running?: boolean;
 }
 
 export interface PrescriptionReference {
@@ -168,6 +192,7 @@ export interface Stage {
 
 /** SSE 流式事件（POST /api/chat?stream=true） */
 export type ChatStreamEvent =
+  | { type: "workflow_progress"; progress: WorkflowProgress }
   | { type: "token"; content: string }
   | {
       type: "stage";

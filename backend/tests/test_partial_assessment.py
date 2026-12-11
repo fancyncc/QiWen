@@ -135,7 +135,8 @@ def test_partial_analysis_question_is_visible_saved_and_resumes(mode, monkeypatc
             "message": "本人肚子胀、怕冷、大便稀一个星期，没有舌质淡胖或齿痕，小便正常"}).json()
         tid = data["thread_id"]
         assert data["flow"]["status"] == "awaiting_input"
-        assert ANALYSIS in data["response"] and QUESTION in data["response"]
+        assert ANALYSIS not in data["response"] and QUESTION in data["response"]
+        assert not data["verification"]["main_chain_completed"]
         assert data["message"]["prescription"] is None
         saved = safety_store.load_state(uid, tid)["clinical"]["self"]
         assert saved["pending_question"] == QUESTION and "初步辨证" not in saved["pending_question"]

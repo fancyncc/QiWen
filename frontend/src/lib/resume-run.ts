@@ -1,6 +1,7 @@
 import { useAuthStore } from "@/stores/auth";
 import { mapNote, mapStage, type BackendNote, type BackendStage } from "./backend-contract";
 import type { StreamOptions } from "./stream";
+import type { WorkflowProgress } from "./types";
 
 /** Reattach to an existing run after navigation/reload; never starts a new turn. */
 export async function resumeChatRun(runId: string, threadId: string, opts: StreamOptions): Promise<void> {
@@ -31,8 +32,14 @@ export async function resumeChatRun(runId: string, threadId: string, opts: Strea
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]) };
       const response = await fetch(base, options);
       if (!response.ok) throw new Error("无法恢复问答进度，请刷新后重试。");
-      const run: { status: string; telemetry?: { events?: BackendStage[]; cancel_reason?: string } } = await response.json();
+      const run: { status: string; telemetry?: { events?: BackendStage[]; cancel_reason?: string;
+        workflow_cursor?: { current_stage?: WorkflowProgress["current_stage"]; repair_round?: number; stage_status?: string } } } = await response.json();
       if (opts.signal?.aborted) return;
+      if (run.telemetry?.workflow_cursor) {
+        const cursor = run.telemetry.workflow_cursor;
+        emit({ type: "workflow_progress", progress: { current_stage: cursor.current_stage,
+          repair_rounds: cursor.repair_round, review_running: cursor.current_stage === "reviewer" && cursor.stage_status === "running" } });
+      }
       const stages = run.telemetry?.events ?? [];
       for (const stage of stages.slice(seenStages)) {
         emit({ type: "stage", ...mapStage(stage) });

@@ -1,5 +1,22 @@
 # 岐问部署与运行配置
 
+## 统一主链与验收配置
+
+生产只运行 `workflow_sequential_agents_v1`，旧 `fixed/multi` 请求均进入同一主链。模型角色增加 `orchestrator`；`reviewer` 负责独立末端审核，支持现有 `QIWEN_MODEL_<ROLE>` 及对应超时、重试、上下文配置。
+
+| 配置 | 默认值 | 合法范围 |
+| --- | ---: | --- |
+| `QIWEN_ORCHESTRATOR_MAX_STAGE_DISPATCHES` | 12 | 4–12 |
+| `QIWEN_ACCEPTANCE_MAX_REPAIR_ROUNDS` | 2 | 0–2 |
+| `QIWEN_REVIEW_MAX_MODEL_STEPS` | 6 | 1–6 |
+| `QIWEN_REVIEW_MAX_TOOL_CALLS` | 12 | 1–12 |
+
+这些是主链和审核的附加上限，不能突破总运行预算。非法配置在启动时报错，只显示变量名。默认上下文仍为 32768、输出预留 4096；审核通过重复文本引用、表格及分步只读工具降低重复输入，完整原包保留，超出容量时停止，不能删除风险事实或旧阻断问题。
+
+业务库升级为增量幂等迁移，保留历史消息和 legacy 候选。更新前应备份真实使用的数据卷（宿主 `.data` 与 Docker 命名卷是不同数据源）；离线复制 SQLite 时同时复制可能存在的 WAL/SHM，完成后检查备份完整性。新验收数据随所属运行/会话级联删除。
+
+每次后端、前端或运行配置变化后执行 `docker compose up --build -d`，检查 `docker compose ps` 前后端健康，并验证 `http://127.0.0.1:23000/api/health` 与 `/chat`。构建通过不能代替服务更新和健康检查。
+
 ## 上下文、病程和记忆上限
 
 `QIWEN_MODEL_CONTEXT_LIMIT` 默认 32768、`QIWEN_MODEL_OUTPUT_RESERVE` 默认 4096；可用 `QIWEN_MODEL_<ROLE>_CONTEXT_LIMIT/OUTPUT_RESERVE` 分角色覆盖。数值应按实际提供商容量配置，上限需大于输出预留及 512 安全余量。输入以 UTF-8 字节上界保守估算，轨迹标注估算方式，并另存提供商实际 usage；必要资料过长会请求分批处理，不删除关键风险信息。

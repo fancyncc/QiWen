@@ -130,6 +130,9 @@ def _classics_from_run(run: AgentRun) -> tuple[list[dict], dict]:
             warnings.append(result["warning"])
         for item in result.get("documents", []):
             row = one("SELECT id,title,chapter,body,metadata FROM corpus WHERE id=?", (item.get("id"),))
+            if row is None:
+                from ..evidence_sources import source_lookup
+                row = source_lookup([]).get(item.get("id"))
             if row and item.get("excerpt") and item["excerpt"] in row["body"]:
                 row["retrieval"] = {**item.get("retrieval", {}), "evidence": item["excerpt"],
                                     "admitted_by": item.get("retrieval", {}).get("admitted_by", "agent_tool")}
@@ -151,11 +154,12 @@ def _classics_from_run(run: AgentRun) -> tuple[list[dict], dict]:
 async def bianzheng_agent(state: dict) -> dict:
     query = _query(state)
     final = _mock_diagnosis(state)
+    skip_classics = any(term in state.get("message", "") for term in ("不用查古籍", "不需要查文献", "无需检索"))
 
     def planner(step: int, observations: list[dict]) -> dict:
         if step == 1:
             return {"tool": "get_patient_profile", "arguments": {}}
-        if step == 2:
+        if step == 2 and not skip_classics:
             return {"tool": "search_classics", "arguments": {"query": query}}
         completed = {**final, "evidence_ids": [item["id"] for observation in observations
                                                 if observation.get("tool") == "search_classics"
@@ -166,6 +170,8 @@ async def bianzheng_agent(state: dict) -> dict:
         "goal": ("本轮仅整理辨证假设与不确定性，不拟定个人用药。已明确的非草药过敏保留待复核，不单独阻断辨证知识分析；必要症状资料不足仍正常追问。"
                  if state.get("analysis_only") else "形成有证据支持、明确不确定性的辨证假设；资料不足时请求用户补充。"),
         "current_message": state.get("message", ""), "symptoms": state.get("symptoms", []),
+        "orchestrator_task": state.get("orchestrator_task"),
+        "review_requirements": state.get("orchestration", {}).get("repair_ticket"),
         "denied_symptoms": state.get("denied_symptoms", []), "retrieval_query": query,
         "patient_context": clinical_context(state),
         "followup_rule": FOLLOWUP_RULE,
@@ -173,7 +179,7 @@ async def bianzheng_agent(state: dict) -> dict:
         "display_summary": "syndrome 填写初步证候方向，无法判断则明确待辨；summary 用约200字概括用户可核对的主要症状依据与不确定性，不输出内部思维链或工具日志。confidence 仅为对该初步判断的模型自评，范围0到1，不代表经过校准的诊断准确率；无法合理评估时填null，不得固定给高置信度。",
     }, ensure_ascii=False)
     run = await run_agent_graph(name="辨证 Agent", role="bianzheng", task=task, state=state,
-                                tools=[PROFILE_TOOL, CLASSICS_TOOL, *attachment_tools(state)],
+                                tools=[PROFILE_TOOL, *([] if skip_classics else [CLASSICS_TOOL]), *attachment_tools(state)],
                                 output_schema=BianzhengArtifact, mock_planner=planner, max_steps=6)
     artifact = run.output
     agent_docs, retrieval_trace = _classics_from_run(run)
@@ -241,6 +247,8 @@ async def formula_agent(state: dict) -> dict:
                  if state.get("analysis_only") else "根据辨证产物形成结构化候选方剂。先查询方剂和药材，缺少剂量证据时必须留空，不得猜测。"),
         "diagnosis": state.get("diagnosis", ""), "symptoms": state.get("symptoms", []),
         "profile": state.get("profile", {}), "review_feedback": state.get("safety_errors", []),
+        "orchestrator_task": state.get("orchestrator_task"),
+        "review_requirements": state.get("orchestration", {}).get("repair_ticket"),
         "patient_context": clinical_context(state),
         "followup_rule": FOLLOWUP_RULE + TREATMENT_RULE,
         "available_dosage_evidence": "需要时调用 get_dosage_evidence，不得从模型常识补充",
@@ -348,6 +356,8 @@ async def herb_agent(state: dict) -> dict:
                  if state.get("analysis_only") or state.get("preliminary_analysis")
                  else "独立审查候选药材与当前画像、配伍和剂量证据。未知药物相互作用必须标记人工复核。"),
         "candidate": plan, "profile_summary": state.get("profile", {}),
+        "orchestrator_task": state.get("orchestrator_task"),
+        "review_requirements": state.get("orchestration", {}).get("repair_ticket"),
         "patient_context": clinical_context(state),
         "followup_rule": FOLLOWUP_RULE + TREATMENT_RULE,
         "reference_herbs": herb_names,

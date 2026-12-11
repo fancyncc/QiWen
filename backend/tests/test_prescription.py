@@ -84,20 +84,24 @@ def test_body_card_data_and_edit_invalidate_review(monkeypatch):
         first = client.post("/api/chat", headers=headers, json={"message": "我最近失眠三天，白天疲劳"}).json()
         message = first["message"]
         reference = first["flow"]["prescription_reference"]
-        assert reference["name"] == message["prescription"]["name"]
-        assert {item["name"] for item in reference["herbs"]} == {item["name"] for item in message["prescription"]["herbs"]}
+        from app import main
+        from app.db import one
+        plan = json.loads(one("SELECT plan FROM candidates WHERE id=?", (first["plan_candidate_id"],))["plan"])
+        assert message["prescription"] is None
+        assert reference["name"] == plan["name"]
+        assert {item["name"] for item in reference["herbs"]} == {item["name"] for item in plan["herbs"]}
         assert all(item["dosage"]["min"] is None for item in reference["herbs"])
-        assert "文献参考范围" in message["content"]
-        assert message["prescription_review"]["plan_hash"] == fingerprint(message["prescription"])
-        assert all(item["verification_status"] == "unverified" for item in message["prescription"]["herbs"])
-        original_finish = workflow.finish
-        def edited_finish(state):
-            output = original_finish(state)
+        from app.prescription_reference import render_reference
+        assert "文献参考范围" in render_reference(reference)
+        assert message["prescription_review"]["plan_hash"] == fingerprint(plan)
+        assert all(item["verification_status"] == "unverified" for item in plan["herbs"])
+        save = main._save_answer
+        def edited_finish(run, state, trace):
             plan = copy.deepcopy(state["treatment_plan"])
             herb = plan["herbs"][0]
             herb["dosage"]["min"] = herb["dosage"]["max"] = 999
-            return {**output, "treatment_plan": plan}
-        monkeypatch.setattr(workflow, "finish", edited_finish)
+            return save(run, {**state, "treatment_plan": plan}, trace)
+        monkeypatch.setattr(main, "_save_answer", edited_finish)
         modified = client.post("/api/chat", headers=headers,
                                json={"message": "最近失眠三天，白天疲劳", "thread_id": first["thread_id"]})
         assert modified.status_code == 503

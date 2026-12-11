@@ -24,18 +24,24 @@ def test_candidate_rejection_replacement_and_final_history():
             events = [json.loads(line[6:]) for line in response.iter_lines() if line.startswith("data: ")]
         assert all(set(("run_id", "candidate_id", "sequence", "type", "payload")) <= event.keys() for event in events)
         assert [event["sequence"] for event in events] == list(range(1, len(events) + 1))
-        rejected = [event for event in events if event["type"] == "review.rejected"]
+        rejected = [event for event in events if event["type"] == "verification.completed" and event["payload"]["verdict"] == "revise"]
         started = [event for event in events if event["type"] == "candidate.started"]
-        assert 1 <= len(rejected) <= 3 and len(started) == len(rejected) + 1
-        assert len({event["candidate_id"] for event in started}) == len(started)
+        repairs = [event for event in events if event["type"] == "repair.started"]
+        assert 1 <= len(rejected) <= 3 and 1 <= len(repairs) <= 2
+        assert len(started) == 1
+        assert any(event["type"] == "artifact.invalidated" for event in events)
         assert any(event["type"] == "stage.acceptance" and event["payload"]["stage"] == "formula"
                    and event["payload"]["status"] == "insufficient_evidence" for event in events)
         final = events[-1]
         assert final["type"] == "answer.final"
-        assert final["candidate_id"] not in {event["candidate_id"] for event in rejected}
+        assert final["candidate_id"] == started[0]["candidate_id"]
+        assert final["payload"]["verification"]["main_chain_completed"] is False
         versions = client.get(f'/api/runs/{final["run_id"]}/candidates', headers=headers).json()
-        assert [row["status"] for row in versions] == ["rejected"] * len(rejected) + ["final"]
-        assert versions[-1]["content"] == final["payload"]["response"]
+        answers = [row for row in versions if row["kind"] == "answer"]
+        plans = [row for row in versions if row["kind"] == "plan"]
+        assert len(answers) == 1 and answers[0]["status"] == "final"
+        assert plans and all(row["status"] == "superseded" and row["id"] != final["candidate_id"] for row in plans)
+        assert answers[0]["content"] == final["payload"]["response"]
         history = client.get(f'/api/threads/{final["thread_id"]}/messages', headers=headers).json()
         assert len(history) == 2 and history[-1]["content"] == final["payload"]["response"]
         assert history[-1]["candidate_id"] == final["candidate_id"]
@@ -55,12 +61,21 @@ def test_real_sse_deltas_precede_completion_and_cancel_blocks_late_events(monkey
         async def aclose(self):
             closed.set()
     def handler(request):
-        role = json.loads(request.content)["model"]
+        payload = json.loads(request.content)
+        role = payload["model"]
+        if role == "orchestrator":
+            from test_model import orchestrator_decision
+            return output(json.dumps(orchestrator_decision(payload)))
         if role == "safety_preflight":
             return output('{"decision":"allow","risk_categories":[],"reason":"stub","required_questions":[]}')
         assert json.loads(request.content)["stream"] is True
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Body())
     configure(monkeypatch, handler)
+    from app.agents import multi
+    async def stream_assessment(state):
+        await model.acomplete("合成流式取消测试", state["message"], role="bianzheng")
+        raise AssertionError("The synthetic provider must be cancelled before returning")
+    monkeypatch.setattr(multi, "bianzheng_agent", stream_assessment)
     monkeypatch.setattr(workflow, "MODEL_MODE", "openai_compatible")
     for role in model.ROLES:
         monkeypatch.setenv("QIWEN_MODEL_" + role.upper(), role)

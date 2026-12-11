@@ -152,22 +152,21 @@ def test_followup_sse_multi_and_history():
         assert response.status_code == 200
         assert any(item.get("stage") == "herb" for item in events)
         assert {item["payload"].get("agent") for item in events if item["type"] == "agent.action"} == {
-            "辨证 Agent", "方剂 Agent", "本草 Agent"
+            "辨证 Agent", "方剂 Agent", "本草 Agent", "审核 Agent"
         }
         def at(stage: str, status: str) -> int:
             return next(i for i, event in enumerate(events)
                         if event.get("stage") == stage and event.get("status") == status)
-        for stage in ("inquiry", "bianzheng", "formula", "herb", "synthesis", "reviewer", "safety"):
+        for stage in ("inquiry", "bianzheng", "formula", "herb", "reviewer"):
             assert at(stage, "start") < at(stage, "done")
-        assert at("synthesis", "start") > max(at(stage, "done") for stage in ("bianzheng", "formula", "herb"))
+        assert at("reviewer", "start") > max(at(stage, "done") for stage in ("bianzheng", "formula", "herb"))
         assert any(item["type"] == "candidate.delta" for item in events)
         assert events[-1]["done"] is True
         assert set(events[-1]["trace"]["agents"]["artifacts"]) == {"bianzheng", "formula", "herb"}
-        assert len(events[-1]["notes"]) == 3
         assert [note["expert"] for note in events[-1]["notes"]] == ["辨证", "方剂", "本草"]
-        assert all(note.get("evidence") and note.get("reasoning") for note in events[-1]["notes"])
-        assert "药材清单已隐藏" in events[-1]["notes"][1]["content"]
-        assert events[-1]["notes"][2]["warning"]
+        assert events[-1]["notes"][1]["recommended_formulas"] == []
+        assert "甘草" in "；".join(events[-1]["notes"][2]["public_warnings"])
+        assert events[-1]["verification"]["main_chain_completed"]
         assert len(client.get(f"/api/threads/{multi}/messages", headers=headers).json()) == 2
 
         client.patch(f"/api/profiles/{user_id}", headers=headers, json={"allergies": ""})
@@ -196,8 +195,9 @@ def test_multi_expert_cards_are_persisted_after_safety_review():
         blocked = client.post("/api/chat", headers=headers,
                               json={"message": "我最近失眠三天，白天疲劳", "thread_id": thread}).json()
         assert "药材清单已隐藏" in blocked["response"]
-        assert "酸枣仁汤" not in blocked["notes"][1]["content"]
-        assert "甘草" in blocked["notes"][2]["warning"]
+        assert blocked["notes"] == []
+        assert blocked["message"]["prescription"] is None
+        assert blocked["flow"]["prescription_reference"] is None
 
 
 def test_contextual_followup_preserves_denials_without_searching_them(monkeypatch):
@@ -328,8 +328,9 @@ def test_followup_herb_addition_checks_prior_formula_and_isolates_threads():
         assert "甘草" in original["response"]
         warning = client.post("/api/chat", headers=headers,
                               json={"message": "可以加海藻吗？", "thread_id": thread}).json()
-        assert warning["intent_type"] == "safety_rejected"
-        assert all(word in warning["response"] for word in ("安全警告", "甘草", "海藻", "十八反"))
+        assert warning["intent_type"] == "safety_advisory"
+        assert "完整药材清单" in warning["response"]
+        assert "甘草" not in warning["response"]  # A reference card is not a patient's active medication list.
         assert "严重毒副作用" not in warning["response"]
         trace = client.get(f"/api/threads/{thread}/messages", headers=headers).json()[-1]["trace"]["events"]
         stages = [event["stage"] for event in trace if event["status"] == "start"]
@@ -386,6 +387,7 @@ def test_bundled_data_can_be_rebuilt_from_preserved_sources():
 
 def test_full_branching_flow_persists_trace_and_session_summary(monkeypatch):
     from app import workflow
+    from app.agents import tools as agent_tools
 
     calls = []
     async def staged_retrieval(plan):
@@ -398,7 +400,7 @@ def test_full_branching_flow_persists_trace_and_session_summary(monkeypatch):
         row = one("SELECT id,title,chapter,body FROM corpus WHERE title='测试古籍' AND body=?", ("失眠疲劳的测试片段。",))
         assert row
         return [row], {"warning": ""}
-    monkeypatch.setattr(workflow, "retrieve_classics", staged_retrieval)
+    monkeypatch.setattr(agent_tools, "retrieve_classics", staged_retrieval)
     with TestClient(app) as client:
         token, user_id = register(client, "branch_" + uuid4().hex[:6])
         other, _ = register(client, "branch_" + uuid4().hex[:6])
@@ -409,18 +411,18 @@ def test_full_branching_flow_persists_trace_and_session_summary(monkeypatch):
                              json={"message": "我最近失眠三天，白天疲劳", "thread_id": thread_id})
         assert result.status_code == 200, result.text
         assert "药材清单已隐藏" in result.json()["response"]
-        assert len(calls) == 1
+        assert 1 <= len(calls) <= 3
         saved = client.get(f"/api/threads/{thread_id}/messages", headers=headers).json()[-1]
         stages = [item["stage"] for item in saved["trace"]["events"] if item["status"] == "start"]
         assert stages[:7] == ["prepare", "document_parse", "subject_resolve", "episode_resolve", "profile_load", "pre_safety", "inquiry"]
-        assert stages.count("search") == 1
+        assert any(item.get("tool") == "search_classics" for item in saved["trace"]["agents"]["traces"]["bianzheng"])
         # A stage-confirmed lack of candidate evidence can finish restricted
         # before spending the remaining correction budget.
-        assert 1 <= stages.count("revise_formula") <= 2
-        assert stages.count("safety") == stages.count("revise_formula") + 1
+        assert stages.count("formula") == stages.count("herb") == stages.count("reviewer")
+        assert 2 <= stages.count("formula") <= 3
         assert any(item["stage"] == "formula" and item["status"] == "insufficient_evidence"
                    and "no_candidate" in item["reasons"] for item in saved["trace"]["stage_acceptances"])
-        assert "rewrite_query" not in stages and "evaluate_retrieval" in stages
+        assert "rewrite_query" not in stages and "orchestrator" in stages
         assert stages[-3:] == ["context_budget", "episode_write", "finish"]
         profile = client.get(f"/api/profiles/{user_id}", headers=headers).json()
         assert profile["allergies"] == "甘草"
@@ -435,6 +437,7 @@ def test_full_branching_flow_persists_trace_and_session_summary(monkeypatch):
 
 def test_skip_urgent_and_exhausted_retrieval_routes(monkeypatch):
     from app import workflow
+    from app.agents import tools as agent_tools
 
     with TestClient(app) as client:
         token, _ = register(client, "routes_" + uuid4().hex[:6])
@@ -443,9 +446,10 @@ def test_skip_urgent_and_exhausted_retrieval_routes(monkeypatch):
                               json={"message": "我最近失眠三天，不用查古籍"}).json()
         skipped_trace = client.get(f'/api/threads/{skipped["thread_id"]}/messages', headers=headers).json()[-1]["trace"]["events"]
         skipped_stages = [event["stage"] for event in skipped_trace if event["status"] == "start"]
-        assert "rag_decision" in skipped_stages and "search" not in skipped_stages
+        assert {"bianzheng", "formula", "herb", "reviewer"} <= set(skipped_stages)
+        assert not any(row.get("tool") == "search_classics" for row in skipped["trace"]["agents"]["traces"]["bianzheng"])
         assert "本轮按要求未检索古籍" in skipped["response"]
-        assert next(step for step in skipped["flow"]["steps"] if step["stage"] == "search")["status"] == "skipped"
+        assert skipped["verification"]["main_chain_completed"]
 
         urgent = client.post("/api/chat", headers=headers,
                              json={"message": "现在胸痛，呼吸困难"}).json()
@@ -457,14 +461,14 @@ def test_skip_urgent_and_exhausted_retrieval_routes(monkeypatch):
 
         async def empty_retrieval(plan):
             return [], {"warning": ""}
-        monkeypatch.setattr(workflow, "retrieve_classics", empty_retrieval)
+        monkeypatch.setattr(agent_tools, "retrieve_classics", empty_retrieval)
         exhausted = client.post("/api/chat", headers=headers,
                                 json={"message": "我最近咳嗽三天，伴有疲劳"}).json()
         exhausted_trace = client.get(f'/api/threads/{exhausted["thread_id"]}/messages', headers=headers).json()[-1]["trace"]["events"]
         exhausted_stages = [event["stage"] for event in exhausted_trace if event["status"] == "start"]
         # Bounded narrower retries retain the same positive observations.
-        assert 1 <= exhausted_stages.count("search") <= 3
-        assert exhausted_stages.count("rewrite_query") == exhausted_stages.count("search") - 1
+        searches = [r for r in exhausted["trace"]["agents"]["traces"]["bianzheng"] if r.get("tool") == "search_classics"]
+        assert 1 <= len(searches) <= 3
         assert "检索结果相关性不足" not in exhausted["response"]
         assert "当前没有可引用的古籍片段" in exhausted["response"]
-        assert exhausted["intent_type"] == "diagnose" and "辨证结论" in exhausted["response"]
+        assert exhausted["intent_type"] == "diagnose" and "辨证结果" in exhausted["response"]

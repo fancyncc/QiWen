@@ -165,6 +165,10 @@ def accept_stage(stage, state, artifact, *, context=None, observations=(), sourc
 
 def verify_commit(state: dict, context, *, emit=True):
     """Require fresh receipts for any clinical result entering the commit transaction."""
+    if state.get("architecture_version"):
+        from .verification.permits import verify
+        verify(state, context)
+        return
     from .prescription import fingerprint
     latest = {receipt["stage"]: receipt for receipt in context.acceptances}
     required = {"bianzheng", "formula", "safety"} if state.get("intent_type") == "diagnose" else set()

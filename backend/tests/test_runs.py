@@ -66,12 +66,16 @@ def test_cancel_ownership_model_cleanup_no_memory_or_success(monkeypatch, blocke
         async def aclose(self):
             closed.set()
     async def handler(request):
-        role = json.loads(request.content)["model"]
+        payload = json.loads(request.content)
+        role = payload["model"]
         received.append(role)
+        if role == "orchestrator":
+            from test_model import orchestrator_decision
+            return output(json.dumps(orchestrator_decision(payload)))
         if role == blocked_role:
             return httpx.Response(200, stream=SlowBody())
         return output(json.dumps({"decision": "allow", "risk_categories": [], "reason": "stub", "required_questions": []})
-                      if role == "safety_preflight" else json.dumps({"status": "completed", "information_gap": "none", "conclusion": "资料有限的初步分析。", "summary": "初步分析。", "questions": []}))
+                      if role == "safety_preflight" else json.dumps({"status": "completed", "information_gap": "none", "conclusion": "资料有限的初步分析。", "summary": "初步分析。", "question": ""}))
     configure(monkeypatch, handler)
     monkeypatch.setattr(workflow, "MODEL_MODE", "openai_compatible")
     for role in model.ROLES:
@@ -111,6 +115,7 @@ def test_cancel_ownership_model_cleanup_no_memory_or_success(monkeypatch, blocke
         assert client.get(f"/api/profiles/{user_id}", headers=headers).json()["allergies"] == ""
         # A canceled partial checkpoint cannot affect the next turn.
         monkeypatch.setattr(workflow, "MODEL_MODE", "mock")
+        monkeypatch.setattr(model, "MODEL_MODE", "mock")
         next_turn = client.post("/api/chat", headers=headers, json={"thread_id": thread, "message": "你好"}).json()
         assert next_turn["intent_type"] == "chat"
 
@@ -278,8 +283,8 @@ def test_cancel_before_summary_commit_preserves_previous_episode(monkeypatch):
         run_id = str(uuid4())
         future = executor.submit(client.post, "/api/chat", headers=headers,
                                  json={"run_id": run_id, "thread_id": thread,
-                                       "message": "最近鼻塞三天，伴有怕冷，不用查古籍"})
-        assert entered.wait(5)
+                                       "message": "失眠仍持续三天，白天疲劳，不用查古籍"})
+        assert entered.wait(15)
         client.post(f"/api/runs/{run_id}/cancel", headers=headers).raise_for_status()
         assert future.result(timeout=5).json()["cancelled"]
         assert one("SELECT summary,version FROM consultation_episodes WHERE thread_id=? ORDER BY updated_at DESC LIMIT 1", (thread,)) == summary
@@ -305,9 +310,26 @@ def test_restart_recovers_interrupted_run():
 
 
 def test_successful_provider_pipeline_persists_role_node_usage(monkeypatch):
+    received = []
     def handler(request):
         payload = json.loads(request.content)
         role = payload["model"]
+        received.append(role)
+        if role == "orchestrator":
+            from test_model import orchestrator_decision
+            return output(json.dumps(orchestrator_decision(payload)), {"prompt_tokens": 12, "completion_tokens": 3})
+        if role == "reviewer":
+            from app.consultation.contracts import ReviewPackage
+            package = ReviewPackage.model_validate_json(one("SELECT package_json FROM review_packages ORDER BY rowid DESC LIMIT 1")["package_json"])
+            if not any(message.get("role") == "tool" for message in payload["messages"]):
+                refs = [{"artifact_id": a.artifact_id, "revision": a.revision, "payload_sha256": a.payload_sha256} for a in package.artifacts]
+                return httpx.Response(200, json={"choices": [{"message": {"tool_calls": [{"id": "read-all", "type": "function", "function": {
+                    "name": "read_review_artifact", "arguments": json.dumps({"artifact_refs": refs})}}]}}],
+                    "usage": {"prompt_tokens": 12, "completion_tokens": 3}})
+            value = {"verdict": "pass", "summary": "合成验收报告。", "criteria": [
+                {"criterion": criterion, "status": "passed", "finding_indexes": [], "explanation": "合成测试预设。"} for criterion in package.required_criteria],
+                "findings": [], "resolved_finding_ids": [], "resolution_evidence": [], "question_proposals": []}
+            return output(json.dumps(value), {"prompt_tokens": 12, "completion_tokens": 3})
         replies = {
             "safety_preflight": {"decision": "allow", "risk_categories": [], "reason": "stub", "required_questions": []},
             "formula": {"name": "酸枣仁汤", "herbs": []},
@@ -337,6 +359,7 @@ def test_successful_provider_pipeline_persists_role_node_usage(monkeypatch):
             content = json.dumps(replies[role]) if role in replies else "资料不足，不作确诊。"
         return output(content, {"prompt_tokens": 12, "completion_tokens": 3})
     configure(monkeypatch, handler)
+    monkeypatch.setenv("QIWEN_MODEL_REVIEWER_CONTEXT_LIMIT", "65536")
     from app import local_ranking
     monkeypatch.setenv("QIWEN_RAG_RERANK_MODE", "cross_encoder")
     monkeypatch.setattr(local_ranking, "score_logits", lambda query, texts, *args: [2.0] * len(texts))
@@ -351,9 +374,10 @@ def test_successful_provider_pipeline_persists_role_node_usage(monkeypatch):
         assert result.status_code == 200, result.text
         data = result.json()
         calls = data["trace"]["model_calls"]
-        assert {call["role"] for call in calls} == {"safety_preflight", "cross_encoder", "bianzheng", "formula", "herb", "reviewer"}
-        assert sum(call["input_tokens"] or 0 for call in calls) == 84
-        assert sum(call["output_tokens"] or 0 for call in calls) == 21
+        assert {call["role"] for call in calls} == {"safety_preflight", "cross_encoder", "orchestrator", "bianzheng", "formula", "herb", "reviewer"}
+        assert received.count("orchestrator") == 4 and received.count("reviewer") == 2
+        assert sum(call["input_tokens"] or 0 for call in calls) == 12 * len(received)
+        assert sum(call["output_tokens"] or 0 for call in calls) == 3 * len(received)
         assert data["trace"]["classics_retrieval"]["final"]["rerank"]["status"] == "success"
         assert all(call["node"] and call["status"] == "success" for call in calls)
         saved = client.get(f'/api/threads/{data["thread_id"]}/messages', headers=headers).json()[-1]

@@ -47,11 +47,12 @@ def test_multi_each_specialist_pauses_saves_question_and_resumes(monkeypatch, st
         tid = first["thread_id"]
         assert first["intent_type"] == "consult" and first["flow"]["status"] == "awaiting_input"
         assert first["response"].endswith(question)
-        assert "初步辨证" in first["response"]
+        assert first["verification"]["main_chain_completed"] is False
+        assert first["notes"] == []  # Unreviewed clinical prose stays private while paused.
         assert first["message"]["prescription"] is None
         statuses = {step["stage"]: step["status"] for step in first["flow"]["steps"]}
         assert statuses[stage] == "waiting"
-        order = ["bianzheng", "formula", "herb", "reviewer", "safety"]
+        order = ["bianzheng", "formula", "herb", "reviewer"]
         assert all(statuses[next_stage] == "not_run" for next_stage in order[order.index(stage) + 1:])
         assert safety_store.load_state(uid, tid)["clinical"]["self"]["pending_question"] == question
         history = client.get(f"/api/threads/{tid}/messages", headers=h).json()
@@ -59,7 +60,8 @@ def test_multi_each_specialist_pauses_saves_question_and_resumes(monkeypatch, st
         second = client.post("/api/chat", headers=h, json={"thread_id": tid, "message": answer}).json()
         assert second["intent_type"] == "diagnose"
         assert set(resumed_contexts) == {"bianzheng", "formula", "herb"}
-        assert {"reviewer", "safety"} <= {event["stage"] for event in second["trace"]["events"]}
+        assert second["verification"]["main_chain_completed"]
+        assert {"bianzheng", "formula", "herb", "reviewer"} <= {event["stage"] for event in second["trace"]["events"]}
         saved = safety_store.load_state(uid, tid)["clinical"]["self"]
         assert saved["pending_question"] == ""
         assert saved["inquiry_answers"][-1]["question"] == question

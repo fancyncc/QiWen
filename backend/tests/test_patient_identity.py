@@ -133,7 +133,7 @@ def test_final_identity_scope_mismatch_cannot_commit(monkeypatch):
     monkeypatch.setattr(workflow, "finish", changed)
     with TestClient(app) as client:
         token, uid = register(client, "scope_commit_" + uuid4().hex[:8])
-        response = client.post("/api/chat", headers=auth(token), json={"message": "我咳嗽"})
+        response = client.post("/api/chat", headers=auth(token), json={"message": "我咳嗽三天，白天疲劳，不用查古籍"})
         assert response.status_code == 503
         failure = one("SELECT m.trace,m.intent_type FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.user_id=? AND m.role='assistant'", (uid,))
         assert failure and json.loads(failure["trace"])["status"] == "failed"
