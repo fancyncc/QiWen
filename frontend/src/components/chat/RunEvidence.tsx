@@ -24,10 +24,13 @@ const outcomes: Record<string, string> = {
   safety_restricted: "受安全规则限制", budget_exhausted: "已达到运行预算",
   model_unavailable: "模型暂不可用", user_cancelled: "用户已停止", stage_rejected: "阶段验收未通过",
   step_limit: "已达到行动步数上限", service_restart: "服务重启，已停止", service_failure: "服务处理失败",
+  invalid_output: "模型输出校验未通过", context_capacity: "上下文容量不足", client_disconnect: "连接已断开",
+  service_shutdown: "服务关闭，已停止",
 };
 const statuses: Record<string, string> = { passed: "通过", needs_input: "待补充", insufficient_evidence: "证据不足", rejected: "未通过" };
 const toolOutcomes: Record<string, string> = { success: "已返回结果", no_match: "未找到相关证据", dependency_unavailable: "检索依赖暂不可用",
-  retry_exhausted: "重试次数已用完，未取得有效结果", failed: "调用失败", in_progress: "正在执行" };
+  retry_exhausted: "重试次数已用完，未取得有效结果", evidence_budget_exhausted: "证据检索轮次已用完，未取得有效结果",
+  failed: "调用失败", in_progress: "正在执行" };
 
 export function RunEvidence({ runId, streaming }: { runId?: string; streaming: boolean }) {
   const [open, setOpen] = useState(false);

@@ -61,7 +61,11 @@ class KnowledgeAnswer(BaseModel):
 
 
 class BasisClaim(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid", strict=True, json_schema_extra={
+        "description": "每条依据至少引用一个实际提供的支持事实、反证事实或文献ID；全部为空时不得生成该条目。无可引用依据时clinical_basis应为[]，不得编造引用。",
+        "anyOf": [{"properties": {key: {"minItems": 1}}, "required": [key]}
+                  for key in ("supporting_fact_ids", "opposing_fact_ids", "evidence_ids")],
+    })
     statement: str = Field(min_length=1, max_length=1000)
     supporting_fact_ids: list[str] = Field(default_factory=list, max_length=10)
     opposing_fact_ids: list[str] = Field(default_factory=list, max_length=40)

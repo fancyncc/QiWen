@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -53,7 +54,10 @@ async def search_classics(state: dict, args: SearchArgs) -> dict:
             previous = context.retrieval_cache.get(key) if context else None
             if not previous or previous[1].get("outcome") != "no_match" or not previous[1].get("retryable", True):
                 break
-    plan = await enrich_plan(state, plan, need)
+    if context and (context.retrieval_terminal or context.retrieval_deadline is not None and context.retrieval_deadline <= time.monotonic()):
+        plan = {**plan, "evidence_requirement": need.model_dump()}
+    else:
+        plan = await enrich_plan(state, plan, need)
     coverage_plan = dict(plan)
     attempts, seen, collected = [], set(), {}
     trace = {"outcome": "no_match", "warning": "", "retryable": False}

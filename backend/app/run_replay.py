@@ -112,7 +112,7 @@ def replay(row: dict, events: list[dict], *, after_sequence=0, limit=1000) -> di
             observation = payload.get("observation", payload)
             item.update(tool=enum(observation.get("tool"), TOOLS),
                         status=enum(observation.get("status"), {"success", "failed"}),
-                        outcome=enum(observation.get("outcome"), {"success", "no_match", "dependency_unavailable", "failed", "retry_exhausted", "in_progress"}),
+                        outcome=enum(observation.get("outcome"), {"success", "no_match", "dependency_unavailable", "evidence_budget_exhausted", "failed", "retry_exhausted", "in_progress"}),
                         retry_count=number(observation.get("retry_count")))
         elif kind in {"tool.attempt", "tool.retry"}:
             item.update(tool=enum(payload.get("tool"), TOOLS), retry_count=number(payload.get("retry_count")),

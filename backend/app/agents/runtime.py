@@ -311,6 +311,7 @@ async def run_agent_graph(
                             "format_retries": current["format_retries"] + 1,
                             "messages": [*current["messages"], {"role": "user", "content":
                                 "上次工具决策未通过 JSON/Schema 校验。请只返回符合当前 Schema 的 JSON 对象，不要 Markdown 或额外文字。"
+                                + model.validation_feedback(exc.validation)
                                 + ("工具调用和最终产物必须二选一：调用工具时final=null；结束时tool=null、tool_calls=[]、arguments={}，final为完整产物。"
                                    if exc.validation.get("kind") == "decision_choice" else "")}]}
             else:
@@ -444,7 +445,8 @@ async def run_agent_graph(
                 # changes no clinical or schema requirements and emits no result.
                 return {"messages": [*current["messages"],
                                      {"role": "assistant", "content": json.dumps(final_value, ensure_ascii=False) if isinstance(final_value, dict) else str(final_value)},
-                                     {"role": "user", "content": "上次最终结果未通过 JSON/Schema 校验。请保留已有证据，只修正输出格式；返回严格符合系统 Schema 的单个 JSON 对象，字符串内换行必须转义。不要使用 Markdown、说明文字或思维链。"}],
+                                      {"role": "user", "content": "上次最终结果未通过 JSON/Schema 校验。请修正失败字段并保留已有证据；返回严格符合系统 Schema 的单个 JSON 对象，字符串内换行必须转义。不要使用 Markdown、说明文字或思维链。"
+                                       + model.validation_feedback(model.validation_summary(exc, output_schema))}],
                         "format_retries": current["format_retries"] + 1, "retry_validation": True,
                         "decision_protocol": next_protocol}
             raise AgentLoopError(f"{name}未返回有效的结构化结果") from exc

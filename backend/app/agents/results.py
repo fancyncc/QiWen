@@ -14,12 +14,16 @@ class ToolRepeated(ValueError):
 def success_fields(result):
     status = "success"
     if isinstance(result, dict):
+        trace = result.get("retrieval_trace", {})
+        outcome = trace.get("outcome", result.get("status"))
+        if outcome == "evidence_budget_exhausted":
+            return {"outcome": "evidence_budget_exhausted", "error_code": "evidence_budget_exhausted", "retryable": False}
+        if outcome in {"timeout", "model_unavailable", "dependency_error", "index_empty", "corpus_empty", "source_changed"}:
+            return {"outcome": "dependency_unavailable", "error_code": outcome,
+                    "retryable": trace.get("retryable", True) is True and outcome in {"timeout", "dependency_error", "model_unavailable"}}
         if (result.get("status") in {"no_match", "no_source_match"} or result.get("found") is False
                 or any(key in result and result[key] == [] for key in ("documents", "formulas", "evidence"))):
             status = "no_match"
-        trace = result.get("retrieval_trace", {})
-        if trace.get("outcome") in {"timeout", "model_unavailable", "dependency_error"}:
-            return {"outcome": "dependency_unavailable", "error_code": trace["outcome"], "retryable": False}
     return {"outcome": status, "error_code": None, "retryable": False}
 
 

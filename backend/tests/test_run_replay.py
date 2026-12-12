@@ -20,6 +20,14 @@ from test_api import auth, register
 FIXTURES = Path(__file__).resolve().parents[1] / "evaluation/datasets/replay"
 
 
+@pytest.fixture(autouse=True)
+def initialize_isolated_replay_schema():
+    # conftest selects a temporary database. Permission checks must not depend
+    # on another test having started the application before this module runs.
+    from app.db import init_db
+    init_db()
+
+
 @pytest.mark.parametrize("path", sorted(FIXTURES.glob("*.json")), ids=lambda value: value.stem)
 def test_versioned_failure_fixtures_execute_real_loop_and_gate(path):
     fixture = Fixture.model_validate_json(path.read_bytes())

@@ -142,6 +142,13 @@ async def retrieve_classics(plan: dict, limit=4) -> tuple[list[dict], dict]:
         if rows and not checked:
             trace.update(outcome="source_changed", warning="资料已更新，本轮原证据不再引用。")
         return checked, trace
+    # A shared retrieval deadline/terminal state cannot be repaired by another
+    # physical tool attempt. Do not spend a distinct evidence round on a no-op.
+    if context and (context.retrieval_terminal or end <= time.monotonic()):
+        outcome = context.retrieval_terminal or "timeout"
+        context.retrieval_terminal = outcome
+        return [], {"outcome": outcome, "warning": "本轮检索预算已结束或依赖不可用，未取得可引用证据。",
+                    "retryable": False, "selected": [], "rerank": {"status": "not_completed"}, "mmr": {"status": "not_completed"}}
     from .evidence_planning import reserve
     if not reserve(context, plan):
         return [], {"outcome": "evidence_budget_exhausted", "warning": "本证据需求三轮检索已用尽，请保留缺口并完成受限分析。",

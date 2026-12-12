@@ -145,8 +145,17 @@ def validation_summary(exc: Exception, schema: type[BaseModel] | None) -> dict:
 
     collect(schema.model_json_schema())
     issues = [{"path": [part if isinstance(part, int) or part in fields else "unknown_field" for part in error["loc"]],
-               "type": error["type"]} for error in exc.errors(include_input=False, include_context=False, include_url=False)[:8]]
+               "type": error["type"],
+               **({"rule": "missing_basis_reference"} if error.get("msg") == "Value error, Assessment statement requires actual references" else {})}
+              for error in exc.errors(include_input=False, include_context=False, include_url=False)[:8]]
     return {"kind": "json" if any(issue["type"] == "json_invalid" for issue in issues) else "schema", "issues": issues}
+
+
+def validation_feedback(validation):
+    feedback = "校验失败位置与规则：" + json.dumps(validation, ensure_ascii=False, separators=(",", ":"))
+    if any(issue.get("rule") == "missing_basis_reference" for issue in validation.get("issues", [])):
+        feedback += "。clinical_basis每条必须引用实际提供的事实或文献ID。没有可引用依据时删除该条目，clinical_basis可为[]；不得编造ID、放宽证据要求或把资料不足写成已完成判断。"
+    return feedback
 
 
 def structured_content(content: str) -> str:

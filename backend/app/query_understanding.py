@@ -63,6 +63,18 @@ async def plan(parsed, state):
         return proposals
 
 
+def symptom_report_question(text):
+    """A request to explain reported complaints is still a clinical input."""
+    if re.search(r"如果|假如|假设|例如|举例|书上|文章说|原文|引用|科普|什么是|是什么意思|区别", text):
+        return False
+    from .symptoms import extract
+    from .safety_context import extract_facts
+    if not extract(text, subject="unknown") and not extract_facts(text):
+        return False
+    return bool(re.search(r"(?:这|那|这些症状|这种情况).{0,4}(?:什么|怎么)|是什么(?:问题|原因|病|情况|毛病)|怎么回事|怎么办", text)
+                or re.search(r"我(?:现在|目前|最近)?(?:有|出现|感觉|觉得)|本人|我母亲|我妈妈|我父亲|我爸爸", text))
+
+
 def rule_parse(state):
     text = state["message"]
     safe = state.get("identity_previous", state.get("safety_state", {}))
@@ -86,6 +98,8 @@ def rule_parse(state):
                 kind = "CORRECT_FACT"
             elif re.search(r"以前|之前|上次|历史", value) and re.search(r"说|记录|情况|怎样|多久|时长|症状|病程", value):
                 kind = "ASK_HISTORY"
+            elif symptom_report_question(value):
+                kind = "ANSWER_PENDING_QUESTION" if pending else "REPORT_SYMPTOM"
             elif re.search(r"什么是|是什么|什么意思|是什么意思|怎么理解|解释|区别", value):
                 kind = "ASK_KNOWLEDGE"
             elif pending:
@@ -130,6 +144,11 @@ async def understand(state):
             required = {a.type for a in parsed.dialogue_acts if a.type in {"CORRECT_FACT", "ASK_KNOWLEDGE", "ASK_HISTORY"}}
             if not required <= {a.type for a in candidate.dialogue_acts}:
                 raise model.InvalidModelOutput("Understanding omitted a required action")
+            for original in parsed.dialogue_acts:
+                if original.type in {"REPORT_SYMPTOM", "ANSWER_PENDING_QUESTION"} and symptom_report_question(state["message"][original.start_char:original.end_char]):
+                    if not any(a.type in {"REPORT_SYMPTOM", "ANSWER_PENDING_QUESTION", "CORRECT_FACT"}
+                               and a.start_char <= original.start_char and a.end_char >= original.end_char for a in candidate.dialogue_acts):
+                        raise model.InvalidModelOutput("Understanding erased reported complaints")
             parsed = candidate
         except (model.InvalidModelOutput, model.ModelServiceError, ValidationError) as exc:
             diagnostic(state["run_id"], "query_understanding", "validated_rule_fallback", {"reason": type(exc).__name__})

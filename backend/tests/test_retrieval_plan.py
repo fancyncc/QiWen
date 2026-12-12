@@ -83,13 +83,18 @@ def test_candidate_timeout_stops_retries_and_retains_timing(passages, monkeypatc
 
 
 def test_rerank_timeout_preserves_candidate_dependency_diagnostics(passages, monkeypatch):
-    monkeypatch.setenv("QIWEN_RAG_TOTAL_TIMEOUT", ".04")
+    # Leave time for SQLite/candidate collection on a loaded Windows host;
+    # this case targets cancellation in reranking, not before recall starts.
+    monkeypatch.setenv("QIWEN_RAG_TOTAL_TIMEOUT", "1")
     monkeypatch.setenv("QIWEN_RAG_RERANK_MODE", "cross_encoder")
+    entered = threading.Event()
     def slow(query, texts, config, stop):
-        stop.wait(.2)
+        entered.set()
+        stop.wait(2)
         local_ranking.check_stop(stop)
     monkeypatch.setattr(local_ranking, "score_logits", slow)
     _, trace = asyncio.run(classics.retrieve_classics(passages))
+    assert entered.is_set()
     assert trace["outcome"] == "timeout"
     assert trace["candidate_count"] == 2 and trace["candidate_pool_limit"] == 12
     assert trace["vector_status"] == "disabled"

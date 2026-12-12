@@ -2,6 +2,8 @@
 
 日期：2026-12-12。设计依据为本目录十五章决策、目标字段契约和P0–P5实施计划。本文记录实际代码，历史设计和旧验收报告不改写为本轮结果。最终验证记录在本文末尾。
 
+本文基础实现和767项后端验收对应提交`26440be`。随后发现的“症状提问误入知识链”故障、影响范围、修复及独立复测结果另见[故障排查记录](incident_2026_12_12_query_understanding.md)。
+
 ## 实际执行流程
 
 ```mermaid
@@ -39,7 +41,7 @@ Workflow是唯一主链调度者，没有Orchestrator。知识问题也执行辨
 | 实际存储 | 核心字段及约束 |
 | --- | --- |
 | messages | message_seq按thread_id唯一；迁移固化旧排序，不能还原未记录的历史真实先后 |
-| conversation_query_tasks | task_id、run_id、thread_id、payload_json、status；代码提交回答与更正状态、记录知识任务结果 |
+| conversation_query_tasks | task_id、run_id、thread_id、task_type、task_json、status、result_refs_json、updated_at；代码提交回答与更正状态、记录知识任务结果 |
 | conversation_fact_versions | fact_version_id、fact_id、version_no、legacy_id、content_hash、payload_json、source_message_id；不可变版本与原文来源 |
 | conversation_fact_heads | thread_id＋fact_id指向当前fact_version_id；更正更新指针，保留旧记录 |
 | conversation_input_commits | run_id＋input_hash幂等收据；输入事实提交独立于专业答复成功 |

@@ -66,9 +66,9 @@ async def execute(spec, state, arguments, call_id, stage, executor):
         try:
             result = await executor(spec, state, arguments)
             fields = success_fields(result)
-            if fields["outcome"] == "dependency_unavailable":
+            if fields["outcome"] in {"dependency_unavailable", "evidence_budget_exhausted"}:
                 outcome = {"status": "failed", "result": result, **fields}
-                can_retry = fields.get("error_code") in {"timeout", "dependency_error", "model_unavailable"}
+                can_retry = fields.get("retryable") is True
             else:
                 outcome = {"status": "success", "result": result, **fields}
                 can_retry = False

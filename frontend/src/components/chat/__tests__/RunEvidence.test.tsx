@@ -31,4 +31,14 @@ describe("RunEvidence", () => {
     render(<RunEvidence runId="owned-run" streaming={false} />);
     await waitFor(() => expect(screen.getByText(/暂时无法读取取证记录/)).toBeInTheDocument());
   });
+  it("区分模型校验失败与检索预算耗尽", async () => {
+    vi.mocked(api.getRunEvidence).mockResolvedValue({
+      timeline: [{ sequence: 1, type: "agent.observation", tool: "search_classics", status: "failed", outcome: "evidence_budget_exhausted", retry_count: 3 }],
+      stop_reason: { code: "invalid_output" },
+    });
+    render(<RunEvidence runId="owned-run" streaming={false} />);
+    await waitFor(() => expect(screen.getByText(/模型输出校验未通过/)).toBeInTheDocument());
+    expect(screen.getByText(/证据检索轮次已用完，未取得有效结果/)).toBeInTheDocument();
+    expect(screen.queryByText(/未找到相关证据/)).not.toBeInTheDocument();
+  });
 });

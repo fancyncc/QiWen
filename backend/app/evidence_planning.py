@@ -1,6 +1,7 @@
 """Source-scoped retrieval requirements; models plan, Workflow enforces bounds."""
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Literal
 
@@ -9,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .conversation_store import canonical, diagnostic, digest
 from .db import connection, now
 from .query_plan import knowledge_plan
+
+PLANNER_TIMEOUT_SECONDS = 5.0
 
 
 class EvidenceRequirement(BaseModel):
@@ -55,10 +58,14 @@ async def enrich_plan(state, plan, need):
     if model.MODEL_MODE == "mock":
         return result
     try:
-        proposal = RetrievalProposal.model_validate(await model.acomplete_json(
-            "为已确定的证据需求规划检索。仅允许词法或混合路线，最多3个等义查询。只补缺口；保留否定、比较对象与指定来源。"
-            "不新增患者症状，不写SQL或工具指令。结果不足不能宣称完整。",
-            canonical({"requirement": need.model_dump(), "baseline": plan}), role="query_rewrite", schema=RetrievalProposal, stream_output=False))
+        # This optional planner shares the tool's deadline with retrieval and
+        # reranking. Keep a bounded slice for it, then use the validated baseline.
+        from .blocking import remaining_timeout
+        async with asyncio.timeout(remaining_timeout(PLANNER_TIMEOUT_SECONDS)):
+            proposal = RetrievalProposal.model_validate(await model.acomplete_json(
+                "为已确定的证据需求规划检索。仅允许词法或混合路线，最多3个等义查询。只补缺口；保留否定、比较对象与指定来源。"
+                "不新增患者症状，不写SQL或工具指令。结果不足不能宣称完整。",
+                canonical({"requirement": need.model_dump(), "baseline": plan}), role="query_rewrite", schema=RetrievalProposal, stream_output=False))
         # The model cannot replace the authoritative clinical query or its
         # polarity/source constraints. Extra queries are knowledge paraphrases.
         if state.get("identity_mode") != "clinical" and not state.get("symptoms"):
@@ -68,7 +75,7 @@ async def enrich_plan(state, plan, need):
         from .retrieval import RAG_MODE
         result["retriever_strategy"] = "bm25" if proposal.strategy == "lexical" or RAG_MODE != "hybrid" else "hybrid"
         diagnostic(state.get("run_id"), "retrieval_planner", "evidence_plan", {"requirement": need.model_dump(), "proposal": proposal.model_dump()})
-    except (model.InvalidModelOutput, model.ModelServiceError, ValidationError) as exc:
+    except (model.InvalidModelOutput, model.ModelServiceError, ValidationError, TimeoutError) as exc:
         diagnostic(state.get("run_id"), "retrieval_planner", "validated_rule_fallback", {"reason": type(exc).__name__})
     return result
 
