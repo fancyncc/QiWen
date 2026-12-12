@@ -11,7 +11,11 @@ from .consultation_followup import answer_readings, scoped_answers, observation_
 
 
 class ContextBudgetError(RuntimeError):
-    public_message = "本轮必要资料超过模型上下文容量，请分批上传病历或聚焦一个问题后重试。"
+    public_message = "系统组装的本轮上下文超过处理容量，暂未完成答复，请稍后重试。"
+
+    def __init__(self, *, details=None):
+        self.details = details or {}
+        super().__init__("Context assembly exceeded its configured capacity")
 
 
 @dataclass
@@ -34,7 +38,7 @@ class ContextBundle:
         kept = list(required)
         size = sum(len(block(item)) + 1 for item in kept)
         if size > budget:
-            raise ContextBudgetError()
+            raise ContextBudgetError(details={"component": "clinical_bundle", "unit": "characters", "required_size": size, "available_size": budget})
         dropped = []
         for item in optional:
             cost = len(block(item)) + 1

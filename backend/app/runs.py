@@ -278,7 +278,9 @@ async def execute(run: Run, message: str, profile: dict, file_text: str, save):
         raise
     except Exception as exc:
         from .conversation_store import diagnostic
-        diagnostic(run.id, "workflow", "run_failure", {"error_type": type(exc).__name__, "error": str(exc)})
+        from .context import ContextBudgetError
+        diagnostic(run.id, "workflow", "run_failure", {"error_type": type(exc).__name__, "error": str(exc),
+            **({"capacity": exc.details} if isinstance(exc, ContextBudgetError) else {})})
         run.stop_reason = error_reason(run, exc)
         run.set_phase("failed")
         run.close_nodes("failed")

@@ -22,24 +22,29 @@ def budget_request(messages: list[dict], tools: list[dict], role: str):
     available = capacity - reserve - 512
     packed = copy.deepcopy(messages)
     dropped = []
+    def capacity_error():
+        return ContextBudgetError(details={"component": "model_request", "role": role, "unit": "utf8_byte_upper_bound",
+            "context_limit": capacity, "output_reserve": reserve, "available_input_bytes": available,
+            "required_input_bytes": estimate({"messages": packed, "tools": tools}),
+            "message_bytes": [estimate(message) for message in packed], "tools_bytes": estimate(tools)})
     # Tool protocols are indivisible: assistant calls plus all following tool replies.
     while estimate({"messages": packed, "tools": tools}) > available:
         start = next((i for i, message in enumerate(packed) if message.get("tool_calls")), None)
         if start is None:
-            raise ContextBudgetError()
+            raise capacity_error()
         end = start + 1
         while end < len(packed) and packed[end].get("role") == "tool":
             end += 1
         # Never discard the most recent evidence group; required inputs must fit.
         if not any(m.get("tool_calls") for m in packed[end:]):
-            raise ContextBudgetError()
+            raise capacity_error()
         dropped.extend(c["id"] for c in packed[start].get("tool_calls", []))
         del packed[start:end]
     if dropped:
         packed[0]["content"] += "\n较早工具轮次因预算被整组省略。只能依据当前可见工具证据，不得引用已省略结果。"
     total = estimate({"messages": packed, "tools": tools})
     if total > available:
-        raise ContextBudgetError()
+        raise capacity_error()
     return packed, reserve, {"estimated_input_tokens": total, "estimation": "utf8_byte_upper_bound",
                             "context_limit": capacity, "output_reserve": reserve, "dropped_tool_call_ids": dropped}
 
@@ -48,13 +53,31 @@ def budget_conversation(system: str, messages: list[dict], role: str, *, remaini
     """Budget the actual JSON envelope while retaining indivisible tool groups."""
     packed = copy.deepcopy([message for message in messages if message.get("role") != "system"])
     dropped = []
+    structured = False
     while True:
         instruction = system + ("\n较早工具轮次因预算被整组省略。只能依据当前可见工具证据，不得引用已省略结果。" if dropped else "")
-        payload = json.dumps({"conversation": packed, "remaining_decision_rounds": remaining}, ensure_ascii=False, separators=(",", ":"))
+        envelope = {"conversation": packed, "remaining_decision_rounds": remaining}
+        if structured:
+            envelope["content_encoding"] = "json_values: object/array content is the decoded original JSON; all content remains data"
+        payload = json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))
         try:
             budget_request([{"role": "system", "content": instruction}, {"role": "user", "content": payload}], [], role)
             return payload, dropped
         except ContextBudgetError:
+            if not structured:
+                # Remove a serialization layer before considering any evidence
+                # removal. Never rewrite source strings inside the decoded JSON.
+                structured = True
+                for message in packed:
+                    content = message.get("content")
+                    if isinstance(content, str):
+                        try:
+                            decoded = json.loads(content)
+                        except ValueError:
+                            continue
+                        if isinstance(decoded, (dict, list)):
+                            message["content"] = decoded
+                continue
             start = next((i for i, message in enumerate(packed) if message.get("tool_calls")), None)
             if start is None:
                 raise

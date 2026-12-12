@@ -240,7 +240,9 @@ async def run_agent_graph(
                            '结束用{"tool":null,"arguments":{},"final":符合最终Schema的对象}。工具定义：'
                            + json.dumps(schemas, ensure_ascii=False, separators=(",", ":")))
         if final_round:
-            instruction = (system + "\n这是最后一次决策，只输出最终产物 JSON，不再请求工具。"
+            # acomplete_json appends output_schema. Keeping it in `system` as
+            # well doubles the same schema and retains unused tool contracts.
+            instruction = (prefix + system_rules + "\n这是最后一次决策，只输出最终产物 JSON，不再请求工具。"
                            "根据已经取得的实际资料完成任务；资料不足时返回资料待补充或受限状态，不得编造证据。")
         schema = output_schema if final_round else StructuredDecision
         from ..context_budget import budget_conversation
@@ -397,7 +399,8 @@ async def run_agent_graph(
             if context and context.emit:
                 context.emit("agent.observation", {"agent": name, "observation": public_observation})
             reply = {"role": "tool", "tool_call_id": call["id"], "content":
-                     json.dumps({key: value for key, value in visible_observation.items() if key != "arguments"},
+                     json.dumps({key: value for key, value in visible_observation.items()
+                                 if key not in {"arguments", "attempts", "started_at", "elapsed_ms", "tool_version"}},
                                 ensure_ascii=False, default=str, separators=(",", ":"))}
             return observation, public_observation, reply
         can_parallel = all(call["name"] in registry and registry[call["name"]].read_only for call in current["calls"])
