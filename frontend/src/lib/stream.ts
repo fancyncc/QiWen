@@ -14,6 +14,7 @@ import { workflowProgress } from "./workflow-events";
 
 export interface StreamOptions {
   onRun?: (runId: string) => void;
+  onThread?: (threadId: string) => void;
   onEvent: (event: ChatStreamEvent) => void;
   onError?: (err: Error) => void;
   signal?: AbortSignal;
@@ -32,12 +33,16 @@ export async function streamChat(req: ChatRequest, opts: StreamOptions): Promise
   const emit = (event: ChatStreamEvent) => { if (!opts.signal?.aborted) opts.onEvent(event); };
   if (opts.signal?.aborted) return;
   const cancelRun = (reason = "user_stop") => {
-    void fetch((process.env.NEXT_PUBLIC_API_URL || "") + `/api/runs/${runId}/cancel`, {
+    const options: RequestInit = {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify({ reason }),
       keepalive: true,
-    }).catch(() => {});
+    };
+    const base = (process.env.NEXT_PUBLIC_API_URL || "") + `/api/runs/${runId}`;
+    void fetch(`${base}/cancel`, options).then(response => {
+      if (response?.status === 404) return fetch(`${base}/stop-intent`, options);
+    }).catch(() => { void fetch(`${base}/stop-intent`, options).catch(() => {}); });
   };
   const stopTransport = () => {
     transport.abort();
@@ -131,6 +136,8 @@ export async function streamChat(req: ChatRequest, opts: StreamOptions): Promise
     }
 
     if (!opts.signal?.aborted) opts.onRun?.(runId);
+    const createdThread = res.headers?.get("X-Qiwen-Thread-Id");
+    if (createdThread && !opts.signal?.aborted) opts.onThread?.(createdThread);
     reader = res.body.getReader();
     // Reconcile authoritative state if a proxy leaves an old stream open after restart.
     statusTimer = setInterval(() => { void checkStatus(); }, 15_000);

@@ -245,10 +245,18 @@ SAFETY_QUESTION = re.compile(r"过敏|用药|服药|药物|孕|哺乳|年龄|性
 
 
 def inquiry_progress(state: dict) -> dict:
-    # Legacy rows have no stage; count each real answer message once. The
-    # intake question is separate from the shared specialist budget.
+    # Legacy rows have no stage; count each real answer message once. Newly
+    # published question rounds share the same durable conversation budget.
     messages = {row["answer_message_id"] for row in scoped_answers(state) if row.get("stage") != "inquiry"}
     rounds = len(messages)
+    if state.get("thread_id"):
+        from .db import one
+        import sqlite3
+        try:
+            saved = one("SELECT COUNT(*) AS n FROM conversation_inquiry_rounds WHERE thread_id=?", (state["thread_id"],))
+            rounds = max(rounds, saved["n"])
+        except sqlite3.OperationalError:
+            pass  # Standalone legacy contract callers before database setup.
     return {"answered_rounds": rounds, "maximum_routine_rounds": MAX_INQUIRY_ROUNDS,
             "optional_questions_closed": rounds >= 1,
             "routine_questions_closed": rounds >= MAX_INQUIRY_ROUNDS,
@@ -266,10 +274,15 @@ def convergence_reason(state: dict, artifact: dict) -> str:
     if not needs_patient_answer(artifact):
         return ""
     questions = question_items(question_text(artifact))
+    safe, preflight = state.get("safety_state", {}), state.get("preflight", {})
+    if not safe.get("subject_confirmed") or preflight.get("decision") == "block" or state.get("symptom_pending"):
+        return ""
+    progress = inquiry_progress(state)
+    if progress["routine_questions_closed"]:
+        return "本会话两轮追问预算已用尽，安全缺项继续由门禁限制输出"
     if not can_converge(state, questions):
         return ""
     remaining, repeated = repeated_questions(state, artifact)
-    progress = inquiry_progress(state)
     if repeated and not remaining:
         return "仅重复已答或已说明未知的观察项"
     if progress["routine_questions_closed"]:

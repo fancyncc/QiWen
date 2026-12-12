@@ -20,6 +20,40 @@ from .run_budget import RunBudget, RunBudgetExceeded
 ROLES = ("inquiry", "knowledge", "safety_preflight", "summary", "profile_extraction", "retrieval_evaluation",
          "query_rewrite", "bianzheng", "formula", "herb", "synthesis", "reviewer")
 
+
+def schema_for_model(schema):
+    """Remove only JSON Schema titles, preserving validation and field names."""
+    value = schema.model_json_schema() if isinstance(schema, type) else schema
+    def compact(item):
+        if not isinstance(item, dict):
+            return item
+        result = {}
+        for key, child in item.items():
+            if key == "title":
+                continue
+            if key in {"properties", "$defs", "patternProperties", "dependentSchemas"} and isinstance(child, dict):
+                result[key] = {name: compact(part) for name, part in child.items()}
+            elif key in {"anyOf", "allOf", "oneOf", "prefixItems"} and isinstance(child, list):
+                result[key] = [compact(part) for part in child]
+            elif key in {"items", "additionalProperties", "not", "if", "then", "else", "contains", "propertyNames"}:
+                result[key] = compact(child)
+            else:
+                result[key] = child
+        return result
+    return compact(value)
+
+
+def output_contracts_for_model(tools):
+    definitions, schemas = {}, {}
+    for tool in tools:
+        schema = schema_for_model(tool.output_schema())
+        for name, value in schema.pop("$defs", {}).items():
+            if name in definitions and definitions[name] != value:
+                raise ValueError("Conflicting tool output schema definitions")
+            definitions[name] = value
+        schemas[tool.name] = schema
+    return {"$defs": definitions, "tools": schemas}
+
 # In-process test hook only. No HTTP/config switch and no prompt persistence.
 input_observer: ContextVar[Callable | None] = ContextVar("evaluation_input_observer", default=None)
 
@@ -29,11 +63,18 @@ def observe_input(kind: str, value: dict):
     observer = context.observer if context is not None else input_observer.get()
     if observer is not None:
         observer({"kind": kind, "node": current_node.get(), **value})
+    if context is not None and context.run_id:
+        from .conversation_store import diagnostic
+        diagnostic(context.run_id, current_node.get() or "model", "model_input", {"kind": kind, **value})
 
 
 @dataclass
 class InvocationContext:
     budget: RunBudget = field(default_factory=RunBudget)
+    run_id: str | None = None
+    execution_epoch: int = 0
+    fence_run: bool = False
+    recovering: bool = False
     calls: list[dict] = field(default_factory=list)
     contexts: list[dict] = field(default_factory=list)
     acceptances: list[dict] = field(default_factory=list)
@@ -41,6 +82,10 @@ class InvocationContext:
     stage_observations: dict = field(default_factory=dict, repr=False)
     stage_visible: dict = field(default_factory=dict, repr=False)
     stage_sources: dict = field(default_factory=dict, repr=False)
+    tool_operations: dict = field(default_factory=dict, repr=False)
+    tool_contracts: dict = field(default_factory=dict, repr=False)
+    agent_decisions: dict = field(default_factory=dict, repr=False)
+    mcp_gateway: object | None = field(default=None, repr=False)
     architecture_version: str | None = None
     workflow_cursor: dict | None = field(default=None, repr=False)
     answer_candidate_id: str | None = None
@@ -50,12 +95,27 @@ class InvocationContext:
     retrieval_deadline: float | None = None
     retrieval_terminal: str | None = None
     retrieval_cache: dict = field(default_factory=dict, repr=False)
+    evidence_rounds: dict = field(default_factory=dict, repr=False)
     tool_protocol: str = "json" if TOOL_PROTOCOL == "json" else "native"
 
     def check(self):
         if self.cancelled:
             raise asyncio.CancelledError
+        if self.fence_run and self.run_id:
+            from .db import one
+            row = one("SELECT execution_epoch,status FROM chat_runs WHERE id=?", (self.run_id,))
+            if not row or row["execution_epoch"] != self.execution_epoch or row["status"] not in {"running", "cancelling"}:
+                raise asyncio.CancelledError
         self.budget.check()
+
+    def record_budget(self):
+        if self.fence_run and self.run_id:
+            from .db import connection
+            with connection() as db:
+                changed = db.execute("UPDATE chat_runs SET telemetry=json_set(telemetry,'$.budget',json(?),'$.agent_decisions',json(?)) WHERE id=? AND execution_epoch=? AND status IN ('running','cancelling')",
+                    (json.dumps(self.budget.snapshot()), json.dumps(self.agent_decisions), self.run_id, self.execution_epoch)).rowcount
+                if not changed:
+                    raise asyncio.CancelledError
 
 
 invocation: ContextVar[InvocationContext | None] = ContextVar("model_invocation", default=None)
@@ -194,7 +254,7 @@ async def acomplete(system: str, user: str, *, role: str = "inquiry", schema: ty
         if not url.endswith("/chat/completions"):
             url += "/chat/completions"
         if schema:
-            system += "\n只输出 JSON 对象，不要 Markdown。JSON Schema：" + json.dumps(schema.model_json_schema(), ensure_ascii=False, separators=(",", ":"))
+            system += "\n只输出 JSON 对象，不要 Markdown。JSON Schema：" + json.dumps(schema_for_model(schema), ensure_ascii=False, separators=(",", ":"))
         payload = {"model": config.model, "temperature": 0.2,
                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         from .context_budget import budget_request
@@ -211,6 +271,8 @@ async def acomplete(system: str, user: str, *, role: str = "inquiry", schema: ty
                     context.check()
                 reserved = (context.budget.start_model_request(record["budget"]["estimated_input_tokens"], payload["max_tokens"])
                             if context else 0)
+                if context:
+                    context.record_budget()
                 record["retries"] = attempt
                 entry = {"attempt": attempt + 1, "status": "running", "input_tokens": None, "output_tokens": None}
                 record["attempts"].append(entry)
@@ -335,6 +397,8 @@ async def achat_tools(messages: list[dict], tools: list[dict], *, role: str) -> 
                     context.check()
                 reserved = (context.budget.start_model_request(record["budget"]["estimated_input_tokens"], payload["max_tokens"])
                             if context else 0)
+                if context:
+                    context.record_budget()
                 record["retries"] = attempt
                 entry = {"attempt": attempt + 1, "status": "running", "input_tokens": None,
                          "output_tokens": None}

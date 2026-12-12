@@ -14,6 +14,8 @@ from ..safety_context import uncovered_allergens
 from ..terms import search_plan, CATALOG
 from ..query_plan import knowledge_plan
 from ..retrieval_budget import timeout_seconds
+from .tool_schemas import (ClassicsOutput, ProfileOutput, FormulaOutput, HerbOutput,
+                          DosageOutput, CompatibilityOutput, RiskOutput, AttachmentOutput)
 
 
 class SearchArgs(BaseModel):
@@ -41,6 +43,8 @@ async def search_classics(state: dict, args: SearchArgs) -> dict:
     from ..model import invocation
     context = invocation.get()
     clinical = state.get("identity_mode") == "clinical" or state.get("symptoms")
+    from ..evidence_planning import requirement, enrich_plan
+    need = requirement(state, args.query)
     plan = knowledge_plan(args.query) if not clinical else search_plan(state)
     if clinical:
         for attempt in range(min(2, state.get("search_attempts", 0)), 3):
@@ -49,7 +53,11 @@ async def search_classics(state: dict, args: SearchArgs) -> dict:
             previous = context.retrieval_cache.get(key) if context else None
             if not previous or previous[1].get("outcome") != "no_match" or not previous[1].get("retryable", True):
                 break
-    attempts, seen = [], set()
+    plan = await enrich_plan(state, plan, need)
+    coverage_plan = dict(plan)
+    attempts, seen, collected = [], set(), {}
+    trace = {"outcome": "no_match", "warning": "", "retryable": False}
+    rows = []
     for attempt in range(3):
         key = (plan["keyword_query"], plan["semantic_query"])
         if key in seen:
@@ -57,10 +65,22 @@ async def search_classics(state: dict, args: SearchArgs) -> dict:
         seen.add(key)
         rows, trace = await retrieve_classics(plan)
         attempts.append(trace)
+        collected.update({row["id"]: row for row in rows})
+        from ..evidence_planning import coverage
+        rows, report = coverage(list(collected.values()), coverage_plan)
+        trace["coverage"] = report
+        if not clinical and report["missing_objects"] and attempt < 2 and trace.get("outcome") in {"success", "no_match"}:
+            missing = report["missing_objects"][0]
+            supplement = knowledge_plan(missing)
+            plan = {**supplement, "source_hints": need.source_hints, "required_term_groups": [[missing]],
+                    "evidence_requirement": need.model_dump(), **({"action_polarity": plan["action_polarity"]} if plan.get("action_polarity") else {})}
+            continue
         if rows or trace.get("outcome") != "no_match" or not trace.get("retryable", False) or not clinical:
             break
-        plan = search_plan(state, attempt=attempt + 1)
+        plan = {**search_plan(state, attempt=attempt + 1), "evidence_requirement": need.model_dump()}
     trace = {**trace, "query_attempts": attempts}
+    if trace.get("coverage", {}).get("missing_objects"):
+        trace["warning"] = (trace.get("warning", "") + " 比较对象的证据尚不完整，不能用已命中对象替代缺失对象。 ").strip()
     return {"documents": [{"id": row["id"], "title": row["title"], "chapter": row["chapter"],
                              "excerpt": passage_excerpt(row), "retrieval": row.get("retrieval", {})} for row in rows],
             "status": trace.get("outcome", trace.get("rerank", {}).get("status", "unknown")),
@@ -165,27 +185,27 @@ def check_user_risks(state: dict, args: HerbListArgs) -> dict:
 
 
 PROFILE_TOOL = ToolSpec("get_patient_profile", "读取当前咨询对象已经确认的画像和安全事实。",
-                        EmptyArgs, get_patient_profile, 3)
+                        EmptyArgs, get_patient_profile, 3, read_only=True, result_schema=ProfileOutput)
 CLASSICS_TOOL = ToolSpec("search_classics", "检索古籍并返回经过相关性门槛的可追溯片段。",
-                         SearchArgs, search_classics, timeout_seconds() + 1)
+                         SearchArgs, search_classics, timeout_seconds() + 1, read_only=True, result_schema=ClassicsOutput)
 FORMULA_TOOL = ToolSpec("search_formulas", "按名称或适应描述查询结构化方剂知识。",
-                        SearchArgs, search_formulas, 5)
+                        SearchArgs, search_formulas, 5, read_only=True, result_schema=FormulaOutput)
 HERB_TOOL = ToolSpec("lookup_herb", "查询单味药材的属性、来源、炮制和禁忌信息。",
-                     LookupHerbArgs, lookup_herb, 5)
+                     LookupHerbArgs, lookup_herb, 5, read_only=True, result_schema=HerbOutput)
 DOSAGE_TOOL = ToolSpec("get_dosage_evidence", "查询单味药材的结构化剂量证据；没有记录时必须保持未核验。",
-                       LookupHerbArgs, get_dosage_evidence, 5)
+                       LookupHerbArgs, get_dosage_evidence, 5, read_only=True, result_schema=DosageOutput)
 COMPATIBILITY_TOOL = ToolSpec("check_herb_compatibility", "按内置十八反十九畏规则检查药材组合。",
-                              HerbListArgs, check_herb_compatibility, 5)
+                              HerbListArgs, check_herb_compatibility, 5, read_only=True, result_schema=CompatibilityOutput)
 USER_RISK_TOOL = ToolSpec("check_user_risks", "结合当前确认画像检查过敏和已收录的特殊风险。",
-                          HerbListArgs, check_user_risks, 5)
+                          HerbListArgs, check_user_risks, 5, read_only=True, result_schema=RiskOutput)
 
 from ..attachment_evidence import (SearchAttachmentsArgs, ReadAttachmentArgs,
                                    search_current_attachments, read_attachment_excerpt)
 
 ATTACHMENT_SEARCH_TOOL = ToolSpec("search_current_attachments", "在本轮已选择的附件中搜索原文；附件陈述未经确认，不能自动成为患者事实。",
-                                  SearchAttachmentsArgs, search_current_attachments, 5)
+                                  SearchAttachmentsArgs, search_current_attachments, 5, read_only=True, result_schema=AttachmentOutput)
 ATTACHMENT_READ_TOOL = ToolSpec("read_attachment_excerpt", "按搜索返回的证据 ID 读取本轮附件原文；不接受文件路径。",
-                                ReadAttachmentArgs, read_attachment_excerpt, 5)
+                                ReadAttachmentArgs, read_attachment_excerpt, 5, read_only=True, result_schema=AttachmentOutput)
 
 
 def attachment_tools(state):

@@ -137,7 +137,7 @@ def test_commit_rejects_missing_or_stale_receipts(changed):
 
 
 @pytest.mark.parametrize("mode", ["fixed", "multi"])
-def test_fabricated_reference_stops_downstream_and_leaves_facts_uncommitted(monkeypatch, mode):
+def test_fabricated_reference_stops_downstream_but_keeps_user_facts(monkeypatch, mode):
     async def fabricated(_state):
         return {"diagnosis": "synthetic", "agent_artifacts": {"bianzheng": assessment(evidence_ids=["invented-source"])}}
     monkeypatch.setattr(multi, "bianzheng_agent", fabricated)
@@ -154,7 +154,11 @@ def test_fabricated_reference_stops_downstream_and_leaves_facts_uncommitted(monk
         assert saved["telemetry"]["stop_reason"]["code"] == "stage_rejected"
         assert saved["telemetry"]["stage_acceptances"][-1]["reasons"] == ["unknown_evidence_reference"]
         assert not any(item["stage"] == "formula" for item in saved["telemetry"]["events"])
-        assert one("SELECT state,version FROM thread_safety_state WHERE thread_id=?", (thread,)) == before
+        persisted = one("SELECT state,version FROM thread_safety_state WHERE thread_id=?", (thread,))
+        assert persisted != before
+        assert json.loads(persisted["state"])["symptom_facts"]
+        assert not one("SELECT id FROM messages WHERE thread_id=? AND release_permit_id IS NOT NULL", (thread,))
+        assert not one("SELECT task_id FROM conversation_summary_tasks WHERE trigger_run_id=?", (run_id,))
         assert not one("SELECT id FROM consultation_episodes WHERE thread_id=?", (thread,))
         replay = client.get(f"/api/runs/{run_id}/replay", headers=headers).json()
         assert not replay["integrity_issues"]

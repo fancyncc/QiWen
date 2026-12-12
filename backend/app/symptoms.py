@@ -37,7 +37,7 @@ def bind_details(facts: list[dict], text: str, *, subject: str, message_id: str,
     clause = text.strip("。！! ")
     duration = r"(?:\d+|[一二两三四五六七八九十半]+)(?:个)?(?:小时|天|周|星期|礼拜|个月|月|年)"
     if not re.fullmatch(rf"(?:(?:{TIMING})(?:更|比较)?(?:{DEGREE.pattern}|{TREND.pattern})?|"
-                        rf"(?:持续|已经|已有|有)?(?:了)?(?:有)?{duration}|(?:{DEGREE.pattern}|{TREND.pattern}))", clause):
+                        rf"(?:更正为|纠正为|实际是|是|持续|已经|已有|有)?(?:了)?(?:有)?{duration}|(?:{DEGREE.pattern}|{TREND.pattern}))", clause):
         return []
     active = effective(facts, subject)
     active = [f for f in active if f["time_scope"] == "current" and f["assertion"] == "present"]

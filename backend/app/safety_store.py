@@ -26,6 +26,11 @@ def effective_profile(db, user_id):
     row = db.execute("SELECT * FROM profiles WHERE user_id=?", (user_id,)).fetchone()
     profile = dict(row) if row else {"constitution": "", "allergies": "", "history": "", "safety_revision": 0}
     profile["_safety_revision"] = profile.get("safety_revision", 0)
+    profile["constitution_analysis"] = [{key: value for key, value in item.items() if key != "basis_fact_ids"}
+                                        for item in json.loads(profile.pop("constitution_analysis_json", "[]"))]
+    from .profile_versions import current
+    version = current(db, user_id)
+    profile["_profile_version_id"] = version["profile_version_id"] if version else None
     facts = [f for f in active_facts(db, user_id) if f.get("subject") == "self" and f.get("confirmation") == "confirmed"]
     for category, field in FIELD.items():
         positives = [f["entity"] for f in facts if f["category"] == category and f["assertion"] == "present" and eligible_profile_fact(f)]
@@ -94,7 +99,10 @@ def load(user_id, thread_id, state=None):
                 facts += historical
         state["facts"] = [f for f in state["facts"] if f["source"].get("kind") not in {"manual_profile", "confirmed_profile"}]
         for fact in facts:
-            fact["source"]["kind"] = "confirmed_profile" if fact.get("confirmation") == "confirmed" else fact["source"]["kind"]
+            if fact.get("confirmation") == "confirmed":
+                # This is now independent account data. Never expand the old
+                # conversation's text through a portrait provenance reference.
+                fact["source"] = {"kind": "confirmed_profile", "id": fact["id"], "thread_id": ""}
         state["facts"] = merge_facts(facts, state["facts"])
         return state, profile
 

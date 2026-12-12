@@ -25,3 +25,4 @@ def invalidate_user(db, user_id: str):
     rows = db.execute("SELECT thread_id FROM profile_memories WHERE user_id=?", (user_id,)).fetchall()
     for row in rows:
         bump_control(db, user_id, row["thread_id"])
+    db.execute("UPDATE conversation_summary_items SET validity_status='INVALIDATED' WHERE validity_status='ACTIVE' AND speaker<>'user_statement' AND thread_id IN (SELECT id FROM threads WHERE user_id=?)", (user_id,))

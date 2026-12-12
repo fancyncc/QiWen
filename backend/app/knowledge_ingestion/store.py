@@ -49,6 +49,36 @@ def init_schema(db):
       model_key TEXT PRIMARY KEY, build_id TEXT NOT NULL REFERENCES index_builds(id)
     );
     """)
+    additions = {
+        "knowledge_sources": {"desired_revision_id": "TEXT"},
+        "index_builds": {"source_manifest_json": "TEXT NOT NULL DEFAULT '[]'", "base_build_id": "TEXT",
+                         "approval_hash": "TEXT", "validation_json": "TEXT NOT NULL DEFAULT '{}'", "embedding_config_json": "TEXT NOT NULL DEFAULT '{}'"},
+        "knowledge_jobs": {"target_manifest_sha256": "TEXT", "target_model_key": "TEXT"},
+    }
+    for table, fields in additions.items():
+        columns = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+        for name, definition in fields.items():
+            if name not in columns:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+    db.executescript("""
+      CREATE TABLE IF NOT EXISTS knowledge_revision_originals(
+        revision_id TEXT PRIMARY KEY REFERENCES knowledge_revisions(id) ON DELETE CASCADE,
+        original_text TEXT NOT NULL, content_sha256 TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS knowledge_index_publications(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, build_id TEXT NOT NULL REFERENCES index_builds(id),
+        previous_build_id TEXT, approval_hash TEXT NOT NULL, actor_id TEXT, action TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS knowledge_index_checks(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, build_id TEXT NOT NULL REFERENCES index_builds(id),
+        report_json TEXT NOT NULL, compensation_job_id TEXT, created_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS knowledge_index_vectors(
+        build_id TEXT NOT NULL REFERENCES index_builds(id), chunk_id TEXT NOT NULL,
+        body_sha256 TEXT NOT NULL, embedding_sha256 TEXT NOT NULL, dimensions INTEGER NOT NULL,
+        PRIMARY KEY(build_id,chunk_id));
+      CREATE TABLE IF NOT EXISTS knowledge_active_index(
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), build_id TEXT NOT NULL REFERENCES index_builds(id));
+    """)
+    from .records import init_schema as init_records
+    init_records(db)
 
 
 def register_revision(db, *, external_key, title, source_type, content_hash, locator="", verification="legacy_unreviewed"):
@@ -61,7 +91,7 @@ def register_revision(db, *, external_key, title, source_type, content_hash, loc
     existing = db.execute("SELECT id,source_type FROM knowledge_sources WHERE external_key=?", (external_key,)).fetchone()
     if existing["id"] != source_id or existing["source_type"] != source_type:
         raise ValueError("Source identity cannot change its type")
-    db.execute("INSERT OR IGNORE INTO knowledge_revisions VALUES(?,?,?,?,?,?)",
+    db.execute("INSERT OR IGNORE INTO knowledge_revisions(id,source_id,content_sha256,pipeline_version,verification_status,created_at) VALUES(?,?,?,?,?,?)",
                (revision_id, source_id, content_hash, PIPELINE_VERSION, verification, now()))
     return source_id, revision_id
 
@@ -95,6 +125,18 @@ def current_rows(db):
         SELECT 1 FROM chunk_sources cs JOIN knowledge_revisions r ON r.id=cs.revision_id
         JOIN knowledge_sources s ON s.id=r.source_id WHERE cs.chunk_id=c.id
         AND s.status='active' AND s.scope='public' AND s.active_revision_id=r.id)
+        OR NOT EXISTS (SELECT 1 FROM chunk_sources cs WHERE cs.chunk_id=c.id) ORDER BY c.id""")]
+
+
+def desired_sources(db):
+    return [dict(row) for row in db.execute("SELECT id,status,COALESCE(desired_revision_id,active_revision_id) AS revision_id FROM knowledge_sources ORDER BY id")]
+
+
+def desired_rows(db):
+    return [dict(row) for row in db.execute("""SELECT c.* FROM corpus c WHERE EXISTS (
+        SELECT 1 FROM chunk_sources cs JOIN knowledge_revisions r ON r.id=cs.revision_id
+        JOIN knowledge_sources s ON s.id=r.source_id WHERE cs.chunk_id=c.id
+        AND s.status='active' AND s.scope='public' AND COALESCE(s.desired_revision_id,s.active_revision_id)=r.id)
         OR NOT EXISTS (SELECT 1 FROM chunk_sources cs WHERE cs.chunk_id=c.id) ORDER BY c.id""")]
 
 

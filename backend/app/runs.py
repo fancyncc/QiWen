@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from uuid import uuid4
 from .prescription import render_plan
@@ -42,6 +43,10 @@ class Run:
 
     def __post_init__(self):
         self.context.emit = self.emit
+        self.context.run_id = self.id
+        self.context.fence_run = True
+        from .agents.tool_registry import pin
+        pin(self.context)
 
     def final_event(self, result, answer, trace):
         payload = {"done": True, "run_id": self.id, "thread_id": self.thread_id,
@@ -55,6 +60,10 @@ class Run:
                 "type": "answer.final", "payload": payload}
 
     def emit(self, event_type, payload=None, *, force=False):
+        if force and self.context.fence_run:
+            row = one("SELECT execution_epoch FROM chat_runs WHERE id=?", (self.id,))
+            if not row or row["execution_epoch"] != self.context.execution_epoch:
+                return None
         if not force:
             self.context.check()
         payload = payload or {}
@@ -127,6 +136,7 @@ class Run:
                 "context_usage": self.context.contexts,
                 "budget": self.context.budget.snapshot(), "stop_reason": self.stop_reason,
                 "stage_acceptances": self.context.acceptances,
+                "agent_decisions": self.context.agent_decisions,
                 "elapsedMs": round((time.monotonic() - self.started) * 1000), "mode": self.mode,
                 "phases_ms": self.phases_ms, "cancel_reason": self.cancel_reason}
 
@@ -175,8 +185,8 @@ def persist_stop(run: Run, status: str):
     trace = {**run.telemetry(), "status": status}
     # A completed run is immutable: a disconnect while sending cannot erase its authoritative result.
     with connection() as db:
-        changed = db.execute("UPDATE chat_runs SET status=?,telemetry=?,updated_at=? WHERE id=? AND status IN ('running','cancelling')",
-                             (status, json.dumps(trace, ensure_ascii=False), now(), run.id)).rowcount
+        changed = db.execute("UPDATE chat_runs SET status=?,telemetry=?,updated_at=? WHERE id=? AND execution_epoch=? AND status IN ('running','cancelling')",
+                             (status, json.dumps(trace, ensure_ascii=False), now(), run.id, run.context.execution_epoch)).rowcount
         if changed:
             from .consultation.store import invalidate_permits
             invalidate_permits(db, run.id)
@@ -251,6 +261,12 @@ async def execute(run: Run, message: str, profile: dict, file_text: str, save):
                 run.queue.put_nowait(run.terminal)
     except asyncio.CancelledError:
         run.context.cancelled = True
+        if run.cancel_reason == "service_shutdown":
+            run.close_nodes("interrupted")
+            with connection() as db:
+                db.execute("UPDATE chat_runs SET status='interrupted',telemetry=?,updated_at=? WHERE id=? AND execution_epoch=? AND status IN ('running','cancelling')",
+                           (json.dumps(run.telemetry(), ensure_ascii=False), now(), run.id, run.context.execution_epoch))
+            return
         run.stop_reason = cancellation_reason(run.cancel_reason)
         run.set_phase("cancelled")
         # Custom stream events may be interrupted before delivery; close all unfinished nodes explicitly.
@@ -261,6 +277,8 @@ async def execute(run: Run, message: str, profile: dict, file_text: str, save):
         run.terminal = run.emit("run.cancelled", run.terminal, force=True)
         raise
     except Exception as exc:
+        from .conversation_store import diagnostic
+        diagnostic(run.id, "workflow", "run_failure", {"error_type": type(exc).__name__, "error": str(exc)})
         run.stop_reason = error_reason(run, exc)
         run.set_phase("failed")
         run.close_nodes("failed")
@@ -284,7 +302,8 @@ async def execute(run: Run, message: str, profile: dict, file_text: str, save):
             # Maintenance never changes a committed answer; retry next completed run.
             pass
         finally:
-            active.pop(run.id, None)
+            if active.get(run.id) is run:
+                active.pop(run.id, None)
 
 
 async def expire(run: Run, seconds: float):
@@ -319,29 +338,37 @@ async def cancel(run_id: str, *, reason: str = "requested"):
             except asyncio.CancelledError:
                 pass
     # Handles cancellation before the task got its first execution opportunity.
-    if run.terminal is None:
+    if run.terminal is None and reason != "service_shutdown":
         persist_stop(run, "cancelled")
         run.terminal = {"cancelled": True, "run_id": run.id, "thread_id": run.thread_id, "cancel_reason": run.cancel_reason,
                         "stop_reason": run.stop_reason, "budget": run.context.budget.snapshot()}
         run.terminal = run.emit("run.cancelled", run.terminal, force=True)
-        active.pop(run.id, None)
+        if active.get(run.id) is run:
+            active.pop(run.id, None)
 
 
-def recover_interrupted():
+def recover_interrupted(save=None):
     rows = []
     with connection() as db:
-        rows = [dict(row) for row in db.execute("SELECT * FROM chat_runs WHERE status IN ('running','cancelling')")]
+        rows = [dict(row) for row in db.execute("SELECT * FROM chat_runs WHERE status IN ('running','cancelling','interrupted')")]
     for row in rows:
         run = Run(row["id"], row["thread_id"], row["user_id"], "fixed")
+        run.context.execution_epoch = row.get("execution_epoch", 0)
+        should_resume = save is not None and row["status"] != "cancelling" and row.get("recovery_count", 0) < max(0, int(os.getenv("QIWEN_MAX_AUTO_RECOVERIES", "3")))
         run.cancel_reason = "service_restart"
         run.stop_reason = cancellation_reason("service_restart")
         candidate = one("SELECT id FROM candidates WHERE run_id=? ORDER BY created_at DESC LIMIT 1", (run.id,))
         run.candidate_id = candidate["id"] if candidate else None
+        run.context.answer_candidate_id = run.candidate_id
         run.sequence = one("SELECT COALESCE(MAX(sequence),0) AS value FROM run_events WHERE run_id=?", (run.id,))["value"]
         old = json.loads(row["telemetry"])
         run.context.acceptances = old.get("stage_acceptances", [])
         run.mode = old.get("mode", "fixed")
         budget = old.get("budget", {})
+        elapsed = budget.get("elapsed_seconds", 0)
+        if type(elapsed) in (int, float) and elapsed >= 0:
+            run.context.budget.started -= elapsed
+        run.context.agent_decisions = old.get("agent_decisions", {})
         if type(budget.get("limits", {}).get("duration_seconds")) in (int, float):
             run.context.budget.duration_seconds = budget["limits"]["duration_seconds"]
         if budget.get("exhausted") in {*run.context.budget.limits, "duration"}:
@@ -356,9 +383,38 @@ def recover_interrupted():
                 setattr(run.context.budget, key, budget[key])
         run.events = old.get("events", [])
         run.context.calls = old.get("model_calls", [])
+        run.context.contexts = old.get("context_usage", [])
+        from .conversation_store import digest
+        with connection() as db:
+            for saved in db.execute("SELECT payload_json FROM conversation_diagnostics WHERE run_id=? AND kind='tool_contract_snapshot'", (run.id,)):
+                for contract in json.loads(saved[0]):
+                    run.context.tool_contracts[contract["name"]+":"+contract["version"]] = digest(contract)
         for call in run.context.calls:
             if call.get("status") == "running":
                 call["status"] = "cancelled"
+        try:
+            run.context.budget.check()
+        except RunBudgetExceeded:
+            should_resume = False
+        if should_resume and not run.context.budget.exhausted:
+            source = one("SELECT content FROM messages WHERE id=? AND thread_id=? AND role='user'", (row["source_message_id"], row["thread_id"]))
+            if source:
+                with connection() as db:
+                    changed = db.execute("UPDATE chat_runs SET status='running',execution_epoch=execution_epoch+1,recovery_count=recovery_count+1 WHERE id=? AND execution_epoch=? AND status IN ('running','interrupted')",
+                                         (run.id, run.context.execution_epoch)).rowcount
+                if changed:
+                    run.context.execution_epoch += 1
+                    run.context.recovering = True
+                    run.cancel_reason, run.stop_reason = "", {}
+                    run.candidate_status = "generating"
+                    active[run.id] = run
+                    run.emit("run.recovering", {"status": "recovering", "recovery_count": row.get("recovery_count", 0)+1})
+                    run.task = asyncio.create_task(execute(run, source["content"], {}, "", save))
+                    run.deadline_task = asyncio.create_task(expire(run, run.context.budget.remaining()))
+                    continue
+        if row["status"] == "interrupted":
+            with connection() as db:
+                db.execute("UPDATE chat_runs SET status='cancelling' WHERE id=? AND status='interrupted' AND execution_epoch=?", (run.id, run.context.execution_epoch))
         run.close_nodes("cancelled")
         persist_stop(run, "cancelled")
         run.emit("run.cancelled", {"cancelled": True, "recovered": True, "stop_reason": run.stop_reason,

@@ -48,7 +48,7 @@ def _questions(state, data, proposals=None, attempt_id=None):
             if state.get("identity_mode") != "clinical":
                 raise model.InvalidModelOutput("Knowledge review cannot collect patient facts")
             remaining, _ = repeated_questions(state, {"questions": [proposal.question_text]})
-            if not remaining or inquiry_progress(state)["routine_questions_closed"] and not SAFETY_QUESTION.search(proposal.question_text):
+            if not remaining or inquiry_progress(state)["routine_questions_closed"]:
                 return []
             if proposal.category == "safety" and not SAFETY_QUESTION.search(proposal.question_text):
                 proposal = proposal.model_copy(update={"category": "symptom"})
@@ -290,6 +290,8 @@ async def execute_review(state):
     attempt = None
     try:
         current = {**state, **synthesize_agents(state)}
+        from ..profile_versions import propose
+        current["profile_update_proposal"] = propose(current, data)
         # Existing deterministic rules normalize before the answer is frozen.
         if current.get("treatment_plan", {}).get("herbs"):
             current.update(workflow.fixed_safety(current))
@@ -384,6 +386,12 @@ async def execute_review(state):
 
 
 def finish_auxiliary(state, template_id=None):
+    from ..consultation_followup import inquiry_progress
+    exhausted = bool(state.get("pending_question") and inquiry_progress(state)["routine_questions_closed"])
+    if exhausted:
+        state = {**state, "pending_question": "", "pending_inquiry": {}, "intent_type": "safety_advisory", "agent_stop": "",
+                 "response": "本会话已达到两轮追问上限。已提供的信息仍予保留，尚缺的必要资料保持未知，本轮仅能完成受限整理；个人用药适用性请由执业医师核对。"}
+        template_id = "preflight_v1"
     initial = start(state) if not state.get("workflow_state") else {}
     current = {**state, **initial}
     data = bundle(current)
@@ -428,5 +436,5 @@ def finish_auxiliary(state, template_id=None):
     store.save_attempt(attempt)
     data["review_attempt"] = attempt.model_dump()
     released = _release(current, data, package, attempt, main=False)
-    return {**initial, **released, "intent_type": current.get("intent_type"), "response": draft.body_markdown,
+    return {**initial, **released, **({"pending_question": "", "pending_inquiry": {}, "agent_stop": ""} if exhausted else {}), "intent_type": current.get("intent_type"), "response": draft.body_markdown,
             "consultation_notes": [], "treatment_plan": {"name": "未发布个人候选", "herbs": []}, "plan_candidate_id": None}

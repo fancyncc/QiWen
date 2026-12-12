@@ -38,6 +38,10 @@ export interface BackendMessage {
   trace?: { run_id?: string; events?: BackendStage[]; elapsedMs?: number; mode?: "fixed" | "multi"; presentation?: WorkflowPresentation } | null;
 }
 export interface BackendProfile {
+  family_history?: string;
+  current_profile_version_id?: string;
+  profile_version_no?: number;
+  constitution_analysis?: UserProfile["constitution_analysis"];
   user_id: string;
   constitution: string;
   allergies: string;
@@ -90,6 +94,10 @@ export const mapMessage = (value: BackendMessage): MessageItem => ({
   flow: value.flow ?? value.trace?.presentation,
 });
 export const mapProfile = (value: BackendProfile): UserProfile => ({
+  ...(value.family_history !== undefined ? { family_history: value.family_history } : {}),
+  ...(value.current_profile_version_id ? { current_profile_version_id: value.current_profile_version_id } : {}),
+  ...(value.profile_version_no !== undefined ? { profile_version_no: value.profile_version_no } : {}),
+  ...(value.constitution_analysis ? { constitution_analysis: value.constitution_analysis } : {}),
   patient_id: value.user_id,
   constitution: value.constitution,
   allergies: value.allergies,

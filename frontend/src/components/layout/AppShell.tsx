@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import type { ProfileUpdate } from "@/lib/types";
 import { MedicalRecords } from "./MedicalRecords";
+import { HealthProfile } from "./HealthProfile";
 
 /** 应用外壳：路由守卫 + 侧边栏（会话/画像）+ 主区域。 */
 const subscribeHydration = () => () => {};
@@ -228,6 +229,7 @@ function SidebarContent({
           </div>
         </dl>
         <MedicalRecords profile={profile} />
+        <HealthProfile profile={profile} />
       </div>
       <Separator />
 

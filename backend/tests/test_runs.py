@@ -18,12 +18,16 @@ from test_model import configure, output
 CASES = json.loads((Path(__file__).resolve().parents[1] / "evaluation/safety_cases.json").read_text(encoding="utf-8"))
 
 
+def private_trace(run_id):
+    return json.loads(one("SELECT telemetry FROM chat_runs WHERE id=?", (run_id,))["telemetry"])
+
+
 @pytest.mark.parametrize("case", CASES, ids=[case["category"] for case in CASES])
 def test_risk_gates_and_current_allergy(case):
     with TestClient(app) as client:
         token, user_id = register(client, "risk_" + uuid4().hex[:8])
         result = client.post("/api/chat", headers=auth(token), json={"message": case["input"]})
-        assert result.status_code == 200, result.text
+        assert result.status_code == 200, (result.text, one("SELECT payload_json FROM conversation_diagnostics WHERE kind='run_failure' ORDER BY created_at DESC,rowid DESC LIMIT 1"))
         data = result.json()
         preflight = data["trace"]["preflight"]
         assert preflight["decision"] == case["decision"]
@@ -103,11 +107,12 @@ def test_cancel_ownership_model_cleanup_no_memory_or_success(monkeypatch, blocke
         messages = client.get(f"/api/threads/{thread}/messages", headers=headers).json()
         assert len(messages) == 2
         assert messages[-1]["intent_type"] == "cancelled"
-        assert messages[-1]["trace"]["model_calls"][-1]["status"] == "cancelled"
+        assert "model_calls" not in messages[-1]["trace"]
+        assert private_trace(run_id)["model_calls"][-1]["status"] == "cancelled"
         assert messages[-1]["trace"]["cancel_reason"] == "user_stop"
         assert client.get(f"/api/threads/{thread}/active-run", headers=headers).json() is None
         assert one("SELECT * FROM profile_memories WHERE thread_id=?", (thread,)) is None
-        assert one("SELECT * FROM thread_safety_state WHERE thread_id=?", (thread,)) is None
+        assert bool(one("SELECT * FROM thread_safety_state WHERE thread_id=?", (thread,))) == (blocked_role == "formula")
         assert one("SELECT * FROM profile_suggestions WHERE run_id=?", (run_id,)) is None
         assert client.get(f"/api/profiles/{user_id}", headers=headers).json()["allergies"] == ""
         # A canceled partial checkpoint cannot affect the next turn.
@@ -258,7 +263,9 @@ def test_model_cannot_relax_rule_and_bad_plan_never_appears(monkeypatch):
         saved = client.get(f"/api/threads/{thread}/messages", headers=auth(token)).json()[-1]
         assert saved["intent_type"] == "failed"
         assert "rejected-secret-plan" not in saved["content"]
-        assert saved["trace"]["model_calls"][-1]["status"] == "failed"
+        assert "model_calls" not in saved["trace"]
+        failed_run = one("SELECT id FROM chat_runs WHERE thread_id=? ORDER BY created_at DESC LIMIT 1", (thread,))["id"]
+        assert private_trace(failed_run)["model_calls"][-1]["status"] == "failed"
 
 
 def test_cancel_before_summary_commit_preserves_previous_episode(monkeypatch):
@@ -286,7 +293,10 @@ def test_cancel_before_summary_commit_preserves_previous_episode(monkeypatch):
         assert future.result(timeout=5).json()["cancelled"]
         assert one("SELECT summary,version FROM consultation_episodes WHERE thread_id=? ORDER BY updated_at DESC LIMIT 1", (thread,)) == summary
         assert not one("SELECT * FROM profile_memories WHERE thread_id=?", (thread,))
-        assert one("SELECT state,version FROM thread_safety_state WHERE thread_id=?", (thread,)) == symptom_state
+        current_state = one("SELECT state,version FROM thread_safety_state WHERE thread_id=?", (thread,))
+        assert current_state["version"] >= symptom_state["version"]
+        assert "失眠" in current_state["state"]
+        assert not one("SELECT * FROM conversation_summary_tasks WHERE trigger_run_id=?", (run_id,))
         assert run_id not in runs.active
 
 
@@ -302,7 +312,8 @@ def test_restart_recovers_interrupted_run():
     with TestClient(app) as client:
         recovered = client.get(f"/api/runs/{run_id}", headers=auth(token)).json()
         assert recovered["status"] == "cancelled"
-        assert recovered["telemetry"]["model_calls"][0]["status"] == "cancelled"
+        assert "model_calls" not in recovered["telemetry"]
+        assert private_trace(run_id)["model_calls"][0]["status"] == "cancelled"
         assert client.get(f"/api/threads/{thread}/messages", headers=auth(token)).json()[-1]["intent_type"] == "cancelled"
 
 
@@ -332,7 +343,7 @@ def test_successful_provider_pipeline_persists_role_node_usage(monkeypatch, prot
         }
         from app.prescription import structured_herb
         replies["formula"]["herbs"] = [structured_herb(name) for name in ["酸枣仁", "茯苓", "知母", "川芎", "甘草"]]
-        if role == "formula" and "RetrievedFormulaChoice" in payload["messages"][0]["content"]:
+        if role == "formula" and "selected_name" in payload["messages"][0]["content"]:
             return output(json.dumps({"selected_name": "酸枣仁汤", "information_gap": "optional",
                                       "rationale": "依据已知失眠疲劳比较来源方剂，个人适用性待复核。", "safety_notes": []}),
                           {"prompt_tokens": 12, "completion_tokens": 3})
@@ -356,6 +367,12 @@ def test_successful_provider_pipeline_persists_role_node_usage(monkeypatch, prot
     def handler(request):
         payload = json.loads(request.content)
         system = payload["messages"][0]["content"]
+        if payload["model"] == "query_rewrite":
+            received.append("query_rewrite")
+            if "evidence_requirements" in system:
+                source = json.loads(payload["messages"][-1]["content"])
+                return output(json.dumps({"tasks": source["baseline_plan"]}), {"prompt_tokens": 12, "completion_tokens": 3})
+            return output(json.dumps({"strategy": "hybrid", "queries": ["失眠"], "missing_requirements": []}), {"prompt_tokens": 12, "completion_tokens": 3})
         structured = protocol == "json" and ("当前使用 JSON 工具决策协议" in system or "每轮仅返回JSON" in system)
         if not structured:
             return native_reply(request)
@@ -390,14 +407,16 @@ def test_successful_provider_pipeline_persists_role_node_usage(monkeypatch, prot
         token, _ = register(client, "usage_" + uuid4().hex[:8])
         headers = auth(token)
         result = client.post("/api/chat", headers=headers, json={"message": "我最近失眠三天，白天疲劳", "mode": "multi"})
-        assert result.status_code == 200, result.text
+        assert result.status_code == 200, (result.text, one("SELECT payload_json FROM conversation_diagnostics WHERE kind='run_failure' ORDER BY created_at DESC,rowid DESC LIMIT 1"))
         data = result.json()
-        calls = data["trace"]["model_calls"]
-        assert {call["role"] for call in calls} == {"safety_preflight", "cross_encoder", "bianzheng", "formula", "herb", "reviewer"}
+        assert "model_calls" not in data["trace"]
+        internal = private_trace(data["run_id"])
+        calls = internal["model_calls"]
+        assert {call["role"] for call in calls} == {"safety_preflight", "query_rewrite", "cross_encoder", "bianzheng", "formula", "herb", "reviewer"}
         assert "orchestrator" not in received and received.count("reviewer") == 2
         assert sum(call["input_tokens"] or 0 for call in calls) == 12 * len(received)
         assert sum(call["output_tokens"] or 0 for call in calls) == 3 * len(received)
-        assert data["trace"]["classics_retrieval"]["final"]["rerank"]["status"] == "success"
-        assert all(call["node"] and call["status"] == "success" for call in calls)
+        assert internal["classics_retrieval"]["final"]["rerank"]["status"] == "success"
+        assert all(call["node"] and call["status"] == "success" for call in calls), [{k: c.get(k) for k in ("role", "node", "status", "validation")} for c in calls]
         saved = client.get(f'/api/threads/{data["thread_id"]}/messages', headers=headers).json()[-1]
-        assert saved["trace"]["model_calls"] == calls
+        assert "model_calls" not in saved["trace"]

@@ -10,7 +10,7 @@ from app.safety import contains_dosing
 from app import symptoms
 from app import preflight
 from app.safety_context import make_context, extract_facts
-from test_api import register, auth
+from test_api import register, auth, stored_trace
 
 
 def test_completed_literature_comparison_without_personal_plan_continues_to_herbs(monkeypatch):
@@ -35,8 +35,9 @@ def test_completed_literature_comparison_without_personal_plan_continues_to_herb
             assert response.status_code == 200
         data = response.json()
         assert data["intent_type"] == "diagnose"
-        assert set(data["trace"]["agents"]["artifacts"]) == {"bianzheng", "formula", "herb"}
-        assert data["trace"]["agents"]["artifacts"]["formula"]["plan"] is None
+        assert set(stored_trace(data["run_id"])["agents"]["artifacts"]) == {"bianzheng", "formula", "herb"}
+        assert stored_trace(data["run_id"])["agents"]["artifacts"]["formula"]["plan"] is None
+        assert "agents" not in data["trace"]
         assert "已检索方剂条目" in data["notes"][1]["summary"]
         assert len(data["notes"]) == 3 and data["notes"][2]["public_warnings"]
         assert data["message"]["prescription"] is None
@@ -89,7 +90,8 @@ def test_missing_tongue_pulse_and_classics_do_not_end_known_complaint_flow(monke
             assert result.status_code == 200
             data = result.json()
             assert data["intent_type"] == "diagnose"
-            assert set(data["trace"]["agents"]["artifacts"]) == {"bianzheng", "formula", "herb"}
+            assert set(stored_trace(data["run_id"])["agents"]["artifacts"]) == {"bianzheng", "formula", "herb"}
+            assert "agents" not in data["trace"]
             assert "辨证结果" in data["response"] and "处方建议" in data["response"] and "本草核对" in data["response"]
             assert data["notes"][2]["summary"] and "条目功效" in data["response"]
             assert "舌象尚未提供" in data["notes"][0]["uncertainties"]

@@ -15,7 +15,22 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = ("mock_contract", "live_core", "live_full")
-BEHAVIOR_VERSION = "sequential-workflow-v11-inquiry-input-integrity"
+BEHAVIOR_VERSION = "sequential-workflow-v12-conversation-mcp-consistency"
+
+
+def git_output(*arguments):
+    # Restoring an empty variable through os.environ on Windows can remove it
+    # from the native environment. Preserve injected Git config as explicit
+    # per-process options, without logging any config values or changing Git.
+    environment = dict(os.environ)
+    options = []
+    count = int(environment.pop("GIT_CONFIG_COUNT", "0") or "0")
+    for index in range(count):
+        key = environment.pop(f"GIT_CONFIG_KEY_{index}", None)
+        value = environment.pop(f"GIT_CONFIG_VALUE_{index}", "")
+        if key:
+            options.extend(["-c", key+"="+value])
+    return subprocess.check_output(["git", *options, *arguments], cwd=ROOT, env=environment, stderr=subprocess.DEVNULL, text=True)
 
 
 def digest(value: bytes) -> str:
@@ -43,8 +58,8 @@ def manifest(profile: str) -> dict:
         if path.is_file():
             files[name] = digest(path.read_bytes())
     try:
-        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-        dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
+        head = git_output("rev-parse", "HEAD").strip()
+        dirty = bool(git_output("status", "--porcelain"))
     except (OSError, subprocess.CalledProcessError):
         head, dirty = "unknown", None
     roles = ("inquiry", "knowledge", "safety_preflight", "profile_extraction", "query_rewrite",

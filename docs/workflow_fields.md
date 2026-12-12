@@ -75,6 +75,22 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | --- | --- | --- |
 | `clinical_basis` | 是 | `{"items":{"$ref":"#/$defs/ClinicalBasisItem"},"maxItems":6,"type":"array"}` |
 | `conclusion` | 是 | `{"maxLength":3000,"type":"string"}` |
+| `constitution_assessments` | 否 | `{"items":{"$ref":"#/$defs/ConstitutionAssessment"},"maxItems":9,"type":"array"}` |
+| `differentials` | 是 | `{"items":{"$ref":"#/$defs/DifferentialItem"},"maxItems":3,"type":"array"}` |
+| `historical_fact_ids` | 否 | `{"items":{"maxLength":64,"minLength":1,"type":"string"},"maxItems":64,"type":"array"}` |
+| `knowledge_answers` | 否 | `{"items":{"$ref":"#/$defs/KnowledgeAnswer"},"maxItems":12,"type":"array"}` |
+| `opposing_fact_ids` | 是 | `{"items":{"maxLength":64,"minLength":1,"type":"string"},"maxItems":40,"type":"array"}` |
+| `summary` | 是 | `{"maxLength":1000,"type":"string"}` |
+| `supporting_fact_ids` | 是 | `{"items":{"maxLength":64,"minLength":1,"type":"string"},"maxItems":40,"type":"array"}` |
+| `syndrome_assessments` | 否 | `{"items":{"$ref":"#/$defs/SyndromeAssessment"},"maxItems":6,"type":"array"}` |
+| `treatment_principle` | 是 | `{"maxLength":300,"type":"string"}` |
+
+## BianzhengPayloadV1
+
+| 字段 | 必填 | 完整字段约束（JSON Schema） |
+| --- | --- | --- |
+| `clinical_basis` | 是 | `{"items":{"$ref":"#/$defs/ClinicalBasisItemV1"},"maxItems":6,"type":"array"}` |
+| `conclusion` | 是 | `{"maxLength":3000,"type":"string"}` |
 | `confidence` | 是 | `{"anyOf":[{"maximum":1,"minimum":0,"type":"number"},{"type":"null"}]}` |
 | `differentials` | 是 | `{"items":{"$ref":"#/$defs/DifferentialItem"},"maxItems":3,"type":"array"}` |
 | `opposing_fact_ids` | 是 | `{"items":{"maxLength":64,"minLength":1,"type":"string"},"maxItems":40,"type":"array"}` |
@@ -132,6 +148,16 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | --- | --- | --- |
 | `basis_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
 | `evidence_ids` | 是 | `{"items":{"maxLength":200,"minLength":1,"type":"string"},"maxItems":10,"type":"array"}` |
+| `opposing_fact_ids` | 否 | `{"items":{"maxLength":64,"minLength":1,"type":"string"},"maxItems":40,"type":"array"}` |
+| `statement` | 是 | `{"maxLength":1000,"type":"string"}` |
+| `supporting_fact_ids` | 是 | `{"items":{"maxLength":64,"minLength":1,"type":"string"},"maxItems":10,"type":"array"}` |
+
+## ClinicalBasisItemV1
+
+| 字段 | 必填 | 完整字段约束（JSON Schema） |
+| --- | --- | --- |
+| `basis_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
+| `evidence_ids` | 是 | `{"items":{"maxLength":200,"minLength":1,"type":"string"},"maxItems":10,"type":"array"}` |
 | `statement` | 是 | `{"maxLength":1000,"type":"string"}` |
 | `supporting_fact_ids` | 是 | `{"items":{"maxLength":64,"minLength":1,"type":"string"},"maxItems":10,"type":"array"}` |
 
@@ -160,6 +186,16 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | `dosage_status` | 否 | `{"default":"not_requested","enum":["verified","unverified","rejected","not_requested"],"type":"string"}` |
 | `personal_plan_approved` | 否 | `{"default":false,"type":"boolean"}` |
 | `status` | 是 | `{"enum":["passed","failed","unknown","not_checked","conflict_retrying","conflict_unresolved"],"type":"string"}` |
+
+## ConstitutionAssessment
+
+| 字段 | 必填 | 完整字段约束（JSON Schema） |
+| --- | --- | --- |
+| `assessment_method` | 否 | `{"const":"conversation_analysis","default":"conversation_analysis","type":"string"}` |
+| `assessment_status` | 是 | `{"enum":["provisional","supported","insufficient"],"type":"string"}` |
+| `basis_fact_ids` | 是 | `{"items":{"type":"string"},"maxItems":40,"type":"array"}` |
+| `label` | 是 | `{"enum":["平和质","气虚质","阳虚质","阴虚质","痰湿质","湿热质","血瘀质","气郁质","特禀质"],"type":"string"}` |
+| `uncertainties` | 否 | `{"items":{"type":"string"},"maxItems":20,"type":"array"}` |
 
 ## ConsultationGoal
 
@@ -240,12 +276,12 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | `information_gap` | 是 | `{"enum":["patient","optional","evidence","none"],"type":"string"}` |
 | `input_artifact_refs` | 是 | `{"items":{"$ref":"#/$defs/ArtifactRef"},"maxItems":20,"type":"array"}` |
 | `lifecycle` | 是 | `{"enum":["active","superseded","rejected"],"type":"string"}` |
-| `payload` | 是 | `{"anyOf":[{"$ref":"#/$defs/BianzhengPayload"},{"$ref":"#/$defs/FormulaPayload"},{"$ref":"#/$defs/HerbPayload"}]}` |
+| `payload` | 是 | `{"anyOf":[{"$ref":"#/$defs/BianzhengPayload"},{"$ref":"#/$defs/BianzhengPayloadV1"},{"$ref":"#/$defs/FormulaPayload"},{"$ref":"#/$defs/HerbPayload"}]}` |
 | `payload_sha256` | 是 | `{"pattern":"^[0-9a-f]{64}$","type":"string"}` |
 | `question_ids` | 是 | `{"items":{"maxLength":64,"minLength":1,"type":"string"},"maxItems":3,"type":"array"}` |
 | `revision` | 是 | `{"minimum":1,"type":"integer"}` |
 | `run_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
-| `schema_version` | 否 | `{"const":1,"default":1,"type":"integer"}` |
+| `schema_version` | 否 | `{"default":2,"enum":[1,2],"type":"integer"}` |
 | `scope_sha256` | 是 | `{"pattern":"^[0-9a-f]{64}$","type":"string"}` |
 | `supersedes_artifact_id` | 是 | `{"anyOf":[{"maxLength":64,"minLength":1,"type":"string"},{"type":"null"}]}` |
 | `task_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
@@ -259,7 +295,7 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | `decision_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
 | `dispatch_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
 | `evidence_ids` | 是 | `{"items":{"maxLength":200,"minLength":1,"type":"string"},"maxItems":60,"type":"array"}` |
-| `expected_payload_type` | 是 | `{"enum":["bianzheng.v1","formula.v1","herb.v1"],"type":"string"}` |
+| `expected_payload_type` | 是 | `{"enum":["bianzheng.v1","bianzheng.v2","formula.v1","herb.v1"],"type":"string"}` |
 | `expert` | 是 | `{"enum":["bianzheng","formula","herb"],"type":"string"}` |
 | `finished_at` | 是 | `{"anyOf":[{"type":"string"},{"type":"null"}]}` |
 | `goal_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
@@ -286,10 +322,13 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | `confirmation` | 是 | `{"enum":["explicit","user_confirmed","pending"],"type":"string"}` |
 | `entity` | 是 | `{"maxLength":100,"type":"string"}` |
 | `fact_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
+| `fact_version_id` | 否 | `{"anyOf":[{"maxLength":64,"minLength":1,"type":"string"},{"type":"null"}],"default":null}` |
+| `logical_fact_id` | 否 | `{"anyOf":[{"pattern":"^[0-9a-f]{64}$","type":"string"},{"type":"null"}],"default":null}` |
 | `sources` | 是 | `{"items":{"$ref":"#/$defs/FactSource"},"maxItems":10,"minItems":1,"type":"array"}` |
 | `subject` | 是 | `{"maxLength":80,"type":"string"}` |
 | `temporal_scope` | 是 | `{"enum":["current","past","ended","unknown"],"type":"string"}` |
 | `value_text` | 是 | `{"maxLength":1000,"type":"string"}` |
+| `version_no` | 否 | `{"anyOf":[{"minimum":1,"type":"integer"},{"type":"null"}],"default":null}` |
 
 ## FactSource
 
@@ -431,6 +470,16 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | `recommendation` | 是 | `{"enum":["no_objection","revise_candidate","need_patient_input","insufficient_evidence"],"type":"string"}` |
 | `required_actions` | 是 | `{"items":{"maxLength":1000,"type":"string"},"maxItems":30,"type":"array"}` |
 
+## KnowledgeAnswer
+
+| 字段 | 必填 | 完整字段约束（JSON Schema） |
+| --- | --- | --- |
+| `answer` | 是 | `{"maxLength":2500,"type":"string"}` |
+| `evidence_ids` | 是 | `{"items":{"type":"string"},"maxItems":30,"type":"array"}` |
+| `query_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
+| `question` | 是 | `{"maxLength":2000,"minLength":1,"type":"string"}` |
+| `status` | 是 | `{"enum":["supported","insufficient_evidence","conflict"],"type":"string"}` |
+
 ## LiteratureDoseRange
 
 | 字段 | 必填 | 完整字段约束（JSON Schema） |
@@ -469,6 +518,17 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | `status` | 是 | `{"enum":["pending","answered","negative","unknown","partial","superseded"],"type":"string"}` |
 | `subject` | 是 | `{"maxLength":80,"type":"string"}` |
 | `thread_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
+
+## PortraitProposal
+
+| 字段 | 必填 | 完整字段约束（JSON Schema） |
+| --- | --- | --- |
+| `base_profile_version_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
+| `constitution_assessments` | 是 | `{"items":{"$ref":"#/$defs/ConstitutionAssessment"},"maxItems":9,"minItems":1,"type":"array"}` |
+| `proposal_hash` | 是 | `{"pattern":"^[0-9a-f]{64}$","type":"string"}` |
+| `proposal_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
+| `source_fact_version_ids` | 是 | `{"items":{"type":"string"},"maxItems":64,"minItems":1,"type":"array"}` |
+| `user_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
 
 ## PrescriptionReference
 
@@ -632,6 +692,8 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | --- | --- | --- |
 | `criteria` | 是 | `{"items":{"$ref":"#/$defs/CriterionAssessment"},"maxItems":10,"minItems":1,"type":"array"}` |
 | `findings` | 是 | `{"items":{"$ref":"#/$defs/FindingProposal"},"maxItems":30,"type":"array"}` |
+| `profile_proposal_decision` | 否 | `{"default":"not_requested","enum":["not_requested","approve","reject"],"type":"string"}` |
+| `profile_proposal_hash` | 否 | `{"anyOf":[{"pattern":"^[0-9a-f]{64}$","type":"string"},{"type":"null"}],"default":null}` |
 | `question_proposals` | 是 | `{"items":{"$ref":"#/$defs/QuestionProposal"},"maxItems":3,"type":"array"}` |
 | `resolution_evidence` | 是 | `{"items":{"$ref":"#/$defs/FindingResolution"},"maxItems":50,"type":"array"}` |
 | `resolved_finding_ids` | 是 | `{"items":{"maxLength":64,"minLength":1,"type":"string"},"maxItems":50,"type":"array"}` |
@@ -650,7 +712,7 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | `evidence` | 是 | `{"items":{"$ref":"#/$defs/EvidenceRecord"},"maxItems":128,"type":"array"}` |
 | `facts` | 是 | `{"items":{"$ref":"#/$defs/FactRecord"},"maxItems":256,"type":"array"}` |
 | `goal` | 是 | `{"$ref":"#/$defs/ConsultationGoal"}` |
-| `hash_schema_version` | 否 | `{"const":1,"default":1,"type":"integer"}` |
+| `hash_schema_version` | 否 | `{"default":2,"enum":[1,2],"type":"integer"}` |
 | `open_findings` | 是 | `{"items":{"$ref":"#/$defs/ReviewFinding"},"maxItems":50,"type":"array"}` |
 | `original_query` | 是 | `{"maxLength":4000,"minLength":1,"type":"string"}` |
 | `package_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
@@ -659,9 +721,10 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | `plan_fingerprint_version` | 否 | `{"const":"legacy_v1","default":"legacy_v1","type":"string"}` |
 | `policy_version` | 否 | `{"const":"sequential_review_v1","default":"sequential_review_v1","type":"string"}` |
 | `precheck_results` | 是 | `{"items":{"$ref":"#/$defs/GateCheck"},"maxItems":40,"type":"array"}` |
+| `profile_update_proposal` | 否 | `{"anyOf":[{"$ref":"#/$defs/PortraitProposal"},{"type":"null"}],"default":null}` |
 | `required_criteria` | 是 | `{"items":{"enum":["scope_integrity","fact_fidelity","evidence_integrity","clinical_consistency","formula_provenance","herb_safety","dosage_integrity","cross_artifact_consistency","answer_fidelity","goal_completion"],"type":"string"},"maxItems":10,"type":"array"}` |
 | `run_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
-| `schema_version` | 否 | `{"const":1,"default":1,"type":"integer"}` |
+| `schema_version` | 否 | `{"default":2,"enum":[1,2],"type":"integer"}` |
 | `scope` | 是 | `{"$ref":"#/$defs/ScopeSnapshot"}` |
 | `workflow_cursor` | 是 | `{"$ref":"#/$defs/WorkflowCursor"}` |
 
@@ -670,13 +733,13 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | 字段 | 必填 | 完整字段约束（JSON Schema） |
 | --- | --- | --- |
 | `architecture_version` | 否 | `{"const":"workflow_sequential_agents_v2","default":"workflow_sequential_agents_v2","type":"string"}` |
-| `hash_schema_version` | 否 | `{"const":1,"default":1,"type":"integer"}` |
+| `hash_schema_version` | 否 | `{"default":2,"enum":[1,2],"type":"integer"}` |
 | `original_query` | 是 | `{"maxLength":4000,"minLength":1,"type":"string"}` |
 | `plan_fingerprint_version` | 否 | `{"const":"legacy_v1","default":"legacy_v1","type":"string"}` |
 | `policy_version` | 否 | `{"const":"sequential_review_v1","default":"sequential_review_v1","type":"string"}` |
 | `result_kind` | 是 | `{"anyOf":[{"enum":["knowledge","clinical_analysis","formula_reference","clarification","risk_notice","requirements"],"type":"string"},{"type":"null"}]}` |
 | `run_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
-| `schema_version` | 否 | `{"const":1,"default":1,"type":"integer"}` |
+| `schema_version` | 否 | `{"default":2,"enum":[1,2],"type":"integer"}` |
 | `scope` | 是 | `{"$ref":"#/$defs/ScopeSnapshot"}` |
 | `selected_upload_ids` | 是 | `{"items":{"maxLength":64,"minLength":1,"type":"string"},"maxItems":5,"type":"array"}` |
 | `source_message_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
@@ -753,6 +816,17 @@ JSON 列保留字段的类型、枚举、默认值、数量、长度和数值限
 | `to_stage` | 是 | `{"enum":["bianzheng","formula","herb","reviewer","finished"],"type":"string"}` |
 | `transition_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
 | `trigger` | 是 | `{"enum":["normal_advance","review_repair","final_release"],"type":"string"}` |
+
+## SyndromeAssessment
+
+| 字段 | 必填 | 完整字段约束（JSON Schema） |
+| --- | --- | --- |
+| `assessment_id` | 是 | `{"maxLength":64,"minLength":1,"type":"string"}` |
+| `evidence_ids` | 否 | `{"items":{"type":"string"},"maxItems":30,"type":"array"}` |
+| `label` | 是 | `{"maxLength":200,"minLength":1,"type":"string"}` |
+| `opposing_fact_ids` | 否 | `{"items":{"type":"string"},"maxItems":40,"type":"array"}` |
+| `supporting_fact_ids` | 是 | `{"items":{"type":"string"},"maxItems":40,"minItems":1,"type":"array"}` |
+| `uncertainties` | 否 | `{"items":{"type":"string"},"maxItems":20,"type":"array"}` |
 
 ## ToolObservation
 

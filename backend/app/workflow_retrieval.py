@@ -14,6 +14,9 @@ def disclosure(state):
 
 async def search(state, retrieve, build_plan):
     plan = state.get("search_plan") or build_plan(state)
+    from .evidence_planning import requirement, enrich_plan
+    if "evidence_requirement" not in plan:
+        plan = await enrich_plan(state, plan, requirement(state))
     docs, trace = await retrieve(plan)
     return {"docs": docs, "retrieval_warning": trace["warning"], "search_query": plan["keyword_query"],
             "search_plan": plan, "retrieval_trace": trace,

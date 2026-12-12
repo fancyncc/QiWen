@@ -296,7 +296,8 @@ def test_restart_preserves_budget_and_reports_explicit_stop_reason():
                    (run_id, thread, user_id, json.dumps(telemetry), now(), now()))
     with TestClient(app) as client:
         saved = client.get(f"/api/runs/{run_id}", headers=auth(access)).json()
-        assert saved["telemetry"]["budget"] == budget.snapshot()
+        assert {k: v for k, v in saved["telemetry"]["budget"].items() if k != "elapsed_seconds"} == {k: v for k, v in budget.snapshot().items() if k != "elapsed_seconds"}
+        assert saved["telemetry"]["budget"]["elapsed_seconds"] >= telemetry["budget"]["elapsed_seconds"]
         assert saved["telemetry"]["mode"] == "multi"
         assert saved["telemetry"]["stop_reason"] == {"code": "service_restart"}
 
@@ -320,6 +321,7 @@ def test_evaluation_manifest_tracks_harness_configuration_without_credentials(mo
     monkeypatch.setenv("QIWEN_MODEL_API_KEY", "synthetic-private-marker")
     report = manifest("mock_contract")
     assert report["public_settings"]["QIWEN_RUN_MAX_MODEL_REQUESTS"] == "7"
-    assert report["behavior_version"] == "sequential-workflow-v11-inquiry-input-integrity"
+    from evaluation.runtime import BEHAVIOR_VERSION
+    assert report["behavior_version"] == BEHAVIOR_VERSION
     assert "orchestrator" not in report["roles"] and "synthesis" not in report["roles"]
     assert "synthetic-private-marker" not in json.dumps(report)

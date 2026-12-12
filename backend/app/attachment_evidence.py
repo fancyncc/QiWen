@@ -32,7 +32,7 @@ def selected_uploads(state):
         return []
     result = []
     for file_id in json.loads(run["source_files"] or "[]"):
-        row = one("SELECT id,original_name,extracted_text FROM uploads WHERE id=? AND user_id=?", (file_id, state["user_id"]))
+        row = one("SELECT id,original_name,extracted_text FROM uploads WHERE id=? AND user_id=? AND thread_id=?", (file_id, state["user_id"], state["thread_id"]))
         if row:
             result.append(row)
     return result
@@ -99,7 +99,7 @@ def verify_attachment_evidence(db, state, records):
                      (state.get("run_id"), state.get("user_id"), state.get("thread_id"))).fetchone()
     selected = set(json.loads(run[0] or "[]")) if run else set()
     for record in records:
-        row = db.execute("SELECT extracted_text FROM uploads WHERE id=? AND user_id=?", (record["source_id"], state.get("user_id"))).fetchone()
+        row = db.execute("SELECT extracted_text FROM uploads WHERE id=? AND user_id=? AND thread_id=?", (record["source_id"], state.get("user_id"), state.get("thread_id"))).fetchone()
         if (record["source_id"] not in selected or not row or
                 hashlib.sha256(row[0].encode()).hexdigest() != record["revision_id"]):
             raise RuntimeError("Attachment evidence changed before commit")

@@ -5,13 +5,14 @@ import json
 import sqlite3
 import time
 import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from datetime import date
 from uuid import uuid4
 from typing import Literal
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile, Request
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -32,7 +33,10 @@ async def lifespan(_app: FastAPI):
     init_db()
     from .consultation.state import limits
     limits()
-    runs.recover_interrupted()
+    runs.recover_interrupted(_save_answer)
+    from .conversation_summary import worker as summary_worker
+    summary_stop = asyncio.Event()
+    summary_task = asyncio.create_task(summary_worker(summary_stop))
     if (RAG_MODE == "hybrid" and os.getenv("QIWEN_RAG_RERANK_MODE", "cross_encoder") == "cross_encoder"
             and os.getenv("QIWEN_RAG_WARMUP", "true").lower() == "true"):
         from .local_ranking import warm_models
@@ -40,6 +44,9 @@ async def lifespan(_app: FastAPI):
     else:
         _app.state.retrieval_warmup = {"status": "not_run"}
     yield
+    summary_stop.set()
+    summary_task.cancel()
+    await asyncio.gather(summary_task, return_exceptions=True)
     pending = [run.task for run in runs.active.values() if run.task is not None]
     for run_id in list(runs.active):
         await runs.cancel(run_id, reason="service_shutdown")
@@ -51,7 +58,7 @@ app = FastAPI(title="岐问 API", version="0.1.0", lifespan=lifespan)
 from .knowledge_ingestion.api import router as knowledge_management_router
 app.include_router(knowledge_management_router)
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-                   allow_headers=["Authorization", "Content-Type"])
+                   allow_headers=["Authorization", "Content-Type"], expose_headers=["X-Qiwen-Thread-Id"])
 
 
 class Credentials(BaseModel):
@@ -69,6 +76,7 @@ class ThreadUpdate(BaseModel):
 
 
 class ProfilePatch(BaseModel):
+    family_history: str | None = Field(default=None, max_length=1000)
     constitution: str | None = Field(default=None, max_length=500)
     allergies: str | None = Field(default=None, max_length=500)
     history: str | None = Field(default=None, max_length=1000)
@@ -258,7 +266,12 @@ async def delete_thread(thread_id: str, user: dict = Depends(current_user)):
     for run_id in run_ids:
         await runs.cancel(run_id)
     with connection() as db:
+        stored_files = [r[0] for r in db.execute("SELECT storage_name FROM uploads WHERE thread_id=?", (thread_id,))]
         db.execute("DELETE FROM threads WHERE id=?", (thread_id,))
+    for filename in stored_files:
+        path = (UPLOAD_DIR / filename).resolve()
+        if path.parent == UPLOAD_DIR.resolve():
+            path.unlink(missing_ok=True)
     # A synchronous busy wait here blocks the aiosqlite writer's event loop,
     # preventing that writer from releasing the very lock deletion needs.
     from .checkpoint_retention import delete_thread_checkpoints
@@ -268,7 +281,7 @@ async def delete_thread(thread_id: str, user: dict = Depends(current_user)):
 @app.get("/api/threads/{thread_id}/messages")
 def thread_messages(thread_id: str, user: dict = Depends(current_user)):
     owned_thread(thread_id, user["id"])
-    rows = all_rows("SELECT id,role,content,intent_type,symptoms,notes,trace,plan,prescription_review,candidate_id,acceptance_id,release_permit_id,created_at FROM messages WHERE thread_id=? ORDER BY created_at,id",
+    rows = all_rows("SELECT id,role,content,intent_type,symptoms,notes,trace,plan,prescription_review,candidate_id,acceptance_id,release_permit_id,created_at,message_seq FROM messages WHERE thread_id=? ORDER BY message_seq",
                     (thread_id,))
     for item in rows:
         item["symptoms"] = json.loads(item["symptoms"] or "[]")
@@ -291,6 +304,10 @@ def thread_messages(thread_id: str, user: dict = Depends(current_user)):
                     "intent_type": item.get("intent_type"), "response": item["content"],
                     "treatment_plan": item.get("prescription") or {}, "prescription_review": item.get("prescription_review"),
                 }, item["trace"], legacy=True)
+    from .public_progress import trace as public_trace
+    for item in rows:
+        if isinstance(item.get("trace"), dict):
+            item["trace"] = public_trace(item["trace"])
     return rows
 
 
@@ -302,7 +319,22 @@ def get_profile(user_id: str, user: dict = Depends(current_user)):
         profile = safety_store.effective_profile(db, user_id)
         profile["facts"] = [{**json.loads(row["fact"]), "id": row["id"]} for row in db.execute(
             "SELECT id,fact FROM patient_safety_facts WHERE user_id=? AND status='active' ORDER BY created_at", (user_id,))]
+        from .profile_versions import current
+        version = current(db, user_id)
+        profile.update(current_profile_version_id=version["profile_version_id"] if version else None,
+                       profile_version_no=version["version_no"] if version else 0,
+                       constitution_analysis=profile.get("constitution_analysis", []))
+        for fact in profile["facts"]:
+            fact["source"] = {"kind": "confirmed_profile", "profile_version_id": profile["current_profile_version_id"]}
     return profile
+
+
+@app.get("/api/profiles/{user_id}/versions")
+def profile_history(user_id: str, user: dict = Depends(current_user)):
+    if user_id != user["id"]:
+        raise HTTPException(403, "无权访问该画像")
+    from .profile_versions import public
+    return [public(row) for row in all_rows("SELECT * FROM profile_versions WHERE user_id=? ORDER BY version_no DESC", (user_id,))]
 
 
 def change_medical_record(user_id, user, record_id, body=None, *, delete=False):
@@ -427,7 +459,9 @@ def revoke_profile_fact(fact_id: str, revision: int = Query(ge=0), user: dict = 
 
 
 @app.post("/api/upload", status_code=201)
-async def upload(file: UploadFile = File(...), user: dict = Depends(current_user)):
+async def upload(file: UploadFile = File(...), thread_id: str | None = Form(None), user: dict = Depends(current_user)):
+    if thread_id:
+        owned_thread(thread_id, user["id"])
     filename = Path(file.filename or "").name
     if not filename or Path(filename).suffix.lower() not in {".txt", ".pdf", ".docx"}:
         raise HTTPException(400, "文件类型不支持")
@@ -437,20 +471,27 @@ async def upload(file: UploadFile = File(...), user: dict = Depends(current_user
     media_type, content = await parse_attachment(filename, data, app.state.upload_slots)
     file_id = str(uuid4())
     storage_name = file_id + Path(filename).suffix.lower()
-    (UPLOAD_DIR / storage_name).write_bytes(data)
-    with connection() as db:
-        db.execute("INSERT INTO uploads(id,user_id,original_name,storage_name,media_type,extracted_text,created_at) VALUES(?,?,?,?,?,?,?)",
-                   (file_id, user["id"], filename, storage_name, media_type, content, now()))
+    stored_path = UPLOAD_DIR / storage_name
+    stored_path.write_bytes(data)
+    try:
+        with connection() as db:
+            db.execute("INSERT INTO uploads(id,user_id,original_name,storage_name,media_type,extracted_text,created_at,thread_id) VALUES(?,?,?,?,?,?,?,?)",
+                       (file_id, user["id"], filename, storage_name, media_type, content, now(), thread_id))
+    except Exception:
+        stored_path.unlink(missing_ok=True)
+        raise
     return {"id": file_id, "name": filename, "media_type": media_type, "created_at": now()}
 
 
 @app.get("/api/uploads")
-def list_uploads(user: dict = Depends(current_user)):
+def list_uploads(thread_id: str | None = None, user: dict = Depends(current_user)):
+    if thread_id:
+        owned_thread(thread_id, user["id"])
     return [{"id": item["id"], "name": item["original_name"],
              "media_type": item["media_type"], "created_at": item["created_at"]}
             for item in all_rows(
-                "SELECT id,original_name,media_type,created_at FROM uploads WHERE user_id=? ORDER BY created_at DESC",
-                (user["id"],),
+                "SELECT id,original_name,media_type,created_at FROM uploads WHERE user_id=? AND (thread_id IS NULL OR thread_id=?) ORDER BY created_at DESC",
+                (user["id"], thread_id),
             )]
 
 
@@ -480,6 +521,12 @@ def _prepare_chat(body: ChatRequest, user: dict) -> tuple[dict, dict, str]:
         thread = new_thread(user["id"], body.message.strip()[:28], body.mode)
     profile = {}  # Login authorizes access; the workflow resolves the patient first.
     with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        for file_id in body.files:
+            changed = db.execute("UPDATE uploads SET thread_id=? WHERE id=? AND user_id=? AND (thread_id IS NULL OR thread_id=?)",
+                                 (thread["id"], file_id, user["id"], thread["id"])).rowcount
+            if not changed:
+                raise HTTPException(409, "附件仅能在首次绑定的聊天中使用，请在当前聊天重新上传")
         try:
             db.execute("INSERT INTO chat_runs(id,thread_id,user_id,status,created_at,updated_at) VALUES(?,?,?,'running',?,?)",
                        (body.run_id, thread["id"], user["id"], now(), now()))
@@ -553,6 +600,9 @@ def _save_answer(run: runs.Run, result: dict, trace: dict):
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         run.context.check()
+        if db.execute("SELECT 1 FROM conversation_stop_intents WHERE run_id=? AND user_id=?", (run.id, run.user_id)).fetchone():
+            run.cancel_reason = "user_stop"
+            raise asyncio.CancelledError
         from .evidence_gate import verify_evidence
         verify_evidence(db, result, run.context)
         verify_commit(result, run.context, emit=False)
@@ -561,8 +611,8 @@ def _save_answer(run: runs.Run, result: dict, trace: dict):
             consume(db, result, run.context)
         if personal and result.get("manual_profile_hash") != patient_fingerprint(safety_store.effective_profile(db, run.user_id)):
             raise RuntimeError("画像已变化，本轮需要重新预审")
-        changed = db.execute("UPDATE chat_runs SET status='completed',telemetry=?,updated_at=? WHERE id=? AND status='running'",
-                             (json.dumps(trace, ensure_ascii=False), now(), run.id)).rowcount
+        changed = db.execute("UPDATE chat_runs SET status='completed',telemetry=?,updated_at=? WHERE id=? AND execution_epoch=? AND status='running'",
+                             (json.dumps(trace, ensure_ascii=False), now(), run.id, run.context.execution_epoch)).rowcount
         if not changed or run.context.cancelled:
             raise asyncio.CancelledError
         safe = result.get("safety_state", {})
@@ -574,6 +624,8 @@ def _save_answer(run: runs.Run, result: dict, trace: dict):
             safety_store.commit_state(db, run.user_id, thread_id, safe, result.get("safety_state_version", 0))
         if personal:
             safety_store.add_suggestions(db, run.user_id, thread_id, run.id, result.get("profile_suggestions", []))
+            from .profile_versions import commit_reviewed
+            commit_reviewed(db, result)
         episode = result.get("episode_summary", {})
         if result.get("episode_id") and episode and not result.get("episode_pending"):
             db.execute("INSERT INTO consultation_episodes(id,thread_id,user_id,subject,version,summary,state,last_run_id,started_at,updated_at) VALUES(?,?,?,?,1,?,?,?,?,?) "
@@ -592,6 +644,15 @@ def _save_answer(run: runs.Run, result: dict, trace: dict):
                     json.dumps(safe_plan, ensure_ascii=False) if safe_plan else None, json.dumps(review, ensure_ascii=False), run.candidate_id, now(),
                     result.get("acceptance_id"), result.get("release_permit_id")))
         db.execute("UPDATE threads SET updated_at=? WHERE id=?", (now(), thread_id))
+        from .query_execution import finish as finish_query_plan
+        finish_query_plan(db, {**result, "run_id": run.id})
+        if result.get("pending_question"):
+            if db.execute("SELECT COUNT(*) FROM conversation_inquiry_rounds WHERE thread_id=?", (thread_id,)).fetchone()[0] >= 2:
+                raise ValueError("Conversation inquiry budget exhausted before publication")
+            db.execute("INSERT OR IGNORE INTO conversation_inquiry_rounds VALUES(?,?,?,?)",
+                       (run.id, thread_id, json.dumps(result["pending_question"], ensure_ascii=False), now()))
+        from .conversation_summary import schedule
+        schedule(db, run.id, thread_id, run.user_id)
         db.execute("UPDATE candidates SET status='final',content=?,plan=?,review=?,updated_at=? WHERE id=? AND run_id=?",
                    (result["response"], json.dumps(safe_plan, ensure_ascii=False), json.dumps(review, ensure_ascii=False), now(), run.candidate_id, run.id))
         db.execute("INSERT INTO run_events(run_id,sequence,candidate_id,type,payload) VALUES(?,?,?,'answer.final',?)",
@@ -601,7 +662,8 @@ def _save_answer(run: runs.Run, result: dict, trace: dict):
 
 
 def _sse(item: dict) -> str:
-    return "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
+    from .public_progress import event
+    return "data: " + json.dumps(event(item), ensure_ascii=False) + "\n\n"
 
 
 
@@ -617,7 +679,8 @@ def get_run(run_id: str, user: dict = Depends(current_user)):
     row = owned_run(run_id, user["id"])
     active = runs.active.get(run_id)
     telemetry = active.telemetry() if active else json.loads(row["telemetry"])
-    return {"run_id": run_id, "thread_id": row["thread_id"], "status": row["status"], "telemetry": telemetry,
+    from .public_progress import trace as public_trace
+    return {"run_id": run_id, "thread_id": row["thread_id"], "status": row["status"], "telemetry": public_trace(telemetry),
             "architecture_version": row.get("architecture_version"), "workflow_cursor": telemetry.get("workflow_cursor"),
             "verification": telemetry.get("verification")}
 
@@ -649,6 +712,23 @@ async def cancel_run(run_id: str, body: CancelRequest | None = None, user: dict 
     return get_run(run_id, user)
 
 
+@app.post("/api/runs/{run_id}/stop-intent")
+async def stop_run_intent(run_id: str, body: CancelRequest, user: dict = Depends(current_user)):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", run_id):
+        raise HTTPException(422, "运行标识格式无效")
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT user_id FROM chat_runs WHERE id=?", (run_id,)).fetchone()
+        if row and row["user_id"] != user["id"]:
+            raise HTTPException(404, "运行不存在或不属于当前用户")
+        db.execute("DELETE FROM conversation_stop_intents WHERE user_id=? AND julianday(created_at)<julianday('now','-1 day')", (user["id"],))
+        db.execute("INSERT OR IGNORE INTO conversation_stop_intents VALUES(?,?,?,?)", (run_id, user["id"], body.reason, now()))
+    if row:
+        await runs.cancel(run_id, reason=body.reason)
+        return get_run(run_id, user)
+    return {"run_id": run_id, "status": "stop_requested"}
+
+
 
 @app.get("/api/runs/{run_id}/candidates")
 def get_candidates(run_id: str, user: dict = Depends(current_user)):
@@ -657,13 +737,40 @@ def get_candidates(run_id: str, user: dict = Depends(current_user)):
     for row in rows:
         row["plan"] = json.loads(row["plan"] or "null")
         row["review"] = json.loads(row["review"] or "null")
+        row.pop("metadata_json", None)
+        if row["status"] != "final":
+            row.update(content="", plan=None, review=None)
     return rows
+
+
+@app.get("/api/ops/runs/{run_id}/diagnostics")
+def run_diagnostics(run_id: str, user: dict = Depends(current_user)):
+    has_role = bool(one("SELECT 1 FROM user_permissions WHERE user_id=? AND scope='runs:debug'", (user["id"],)))
+    row = one("SELECT * FROM chat_runs WHERE id=?", (run_id,))
+    if not has_role:
+        if row:
+            with connection() as db:
+                db.execute("INSERT INTO diagnostic_access_audit VALUES(?,?,?,?,?)", (str(uuid4()), user["id"], run_id, "denied", now()))
+        raise HTTPException(403, "需要运行诊断权限")
+    if not row:
+        raise HTTPException(404, "运行不存在")
+    allowed = row["user_id"] == user["id"] or one("SELECT 1 FROM user_permissions WHERE user_id=? AND scope=?",
+        (user["id"], "runs:debug:user:" + row["user_id"]))
+    with connection() as db:
+        db.execute("INSERT INTO diagnostic_access_audit VALUES(?,?,?,?,?)", (str(uuid4()), user["id"], run_id, "allowed" if allowed else "denied", now()))
+    if not allowed:
+        raise HTTPException(403, "未获此用户运行记录的诊断授权")
+    from .redaction import redact
+    records = all_rows("SELECT stage,kind,payload_json,created_at FROM conversation_diagnostics WHERE run_id=? ORDER BY created_at,rowid", (run_id,))
+    return redact({"run_id": run_id, "telemetry": json.loads(row["telemetry"]), "records": [
+        {"stage": r["stage"], "kind": r["kind"], "payload": json.loads(r["payload_json"]), "created_at": r["created_at"]} for r in records]})
 
 
 @app.get("/api/runs/{run_id}/events")
 def get_events(run_id: str, user: dict = Depends(current_user)):
     owned_run(run_id, user["id"])
-    return [{**row, "payload": json.loads(row["payload"])}
+    from .public_progress import event
+    return [event({**row, "payload": json.loads(row["payload"])})
             for row in all_rows("SELECT run_id,candidate_id,sequence,type,payload FROM run_events WHERE run_id=? ORDER BY sequence", (run_id,))]
 
 
@@ -702,6 +809,9 @@ async def chat(body: ChatRequest, request: Request, stream: bool = Query(False),
     runs.active[run.id] = run
     run.task = asyncio.create_task(runs.execute(run, body.message, profile, file_text, _save_answer))
     run.deadline_task = asyncio.create_task(runs.expire(run, run.context.budget.duration_seconds))
+    early_stop = one("SELECT reason FROM conversation_stop_intents WHERE run_id=? AND user_id=?", (run.id, user["id"]))
+    if early_stop:
+        await runs.cancel(run.id, reason=early_stop["reason"])
     if not stream:
         watcher = asyncio.create_task(watch_disconnect(request, run))
         try:
@@ -714,7 +824,8 @@ async def chat(body: ChatRequest, request: Request, stream: bool = Query(False),
             result = run.terminal or {}
             if result.get("error"):
                 raise HTTPException(503, result["error"])
-            return result
+            from .public_progress import result as public_result
+            return public_result(result)
         finally:
             watcher.cancel()
             try:
@@ -742,4 +853,4 @@ async def chat(body: ChatRequest, request: Request, stream: bool = Query(False),
                 await runs.cancel(run.id, reason="client_disconnect")
 
     return StreamingResponse(events(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "X-Qiwen-Thread-Id": thread["id"]})

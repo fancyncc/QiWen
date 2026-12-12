@@ -100,6 +100,10 @@ class Collection:
         for key, meta in zip(ids, metadatas):
             self.rows[key] = (self.rows[key][0], meta, self.rows[key][2])
 
+    def delete(self, ids):
+        for key in ids:
+            self.rows.pop(key, None)
+
     def upsert(self, ids, embeddings, documents, metadatas):
         self.rows.update({key: (vector, meta, text) for key, vector, meta, text in zip(ids, embeddings, metadatas, documents)})
 
@@ -120,6 +124,7 @@ def test_build_publishes_only_complete_generation_and_failed_rebuild_keeps_head(
     assert jobs.index_state()["status"] == "ready"
     head = db.one("SELECT build_id FROM knowledge_index_heads")["build_id"]
     second = ingest(TEXT_B)
+    assert TEXT_A in bodies() and TEXT_B not in bodies()
     monkeypatch.setattr(retrieval, "_embed", lambda _: (_ for _ in ()).throw(RuntimeError("do not expose upstream")))
     jobs.process_one(second["job_id"])
     failed = db.one("SELECT * FROM knowledge_jobs WHERE id=?", (second["job_id"],))
@@ -127,6 +132,107 @@ def test_build_publishes_only_complete_generation_and_failed_rebuild_keeps_head(
     assert db.one("SELECT build_id FROM knowledge_index_heads")["build_id"] == head
     assert jobs.index_state()["status"] == "stale"
     assert "upstream" not in json.dumps(failed)
+
+
+def test_full_rebuild_requires_exact_approval_and_head_cas(vectors):
+    first = ingest()
+    jobs.process_one(first["job_id"])
+    old_head = db.one("SELECT build_id FROM knowledge_index_heads")["build_id"]
+    with db.connection() as conn:
+        job_id = service.enqueue_index(conn, full_rebuild=True)
+    jobs.process_one(job_id)
+    build = db.one("SELECT * FROM index_builds WHERE id=(SELECT build_id FROM knowledge_jobs WHERE id=?)", (job_id,))
+    assert build["status"] == "awaiting_approval"
+    assert db.one("SELECT build_id FROM knowledge_index_heads")["build_id"] == old_head
+    with pytest.raises(ValueError):
+        jobs.activate(build["id"], "0"*64, old_head, "synthetic-admin")
+    with pytest.raises(jobs.SourceChanged):
+        jobs.activate(build["id"], build["approval_hash"], None, "synthetic-admin")
+    jobs.activate(build["id"], build["approval_hash"], old_head, "synthetic-admin")
+    assert db.one("SELECT build_id FROM knowledge_index_heads")["build_id"] == build["id"]
+    old = db.one("SELECT * FROM index_builds WHERE id=?", (old_head,))
+    jobs.activate(old_head, old["approval_hash"], build["id"], "synthetic-admin", rollback=True)
+    assert db.one("SELECT build_id FROM knowledge_index_heads")["build_id"] == old_head
+
+
+def test_newer_source_invalidates_pending_rebuild_approval(vectors):
+    first = ingest()
+    jobs.process_one(first["job_id"])
+    with db.connection() as conn:
+        job_id = service.enqueue_index(conn, full_rebuild=True)
+    jobs.process_one(job_id)
+    build = db.one("SELECT * FROM index_builds WHERE id=(SELECT build_id FROM knowledge_jobs WHERE id=?)", (job_id,))
+    ingest(TEXT_B)
+    with pytest.raises(jobs.SourceChanged):
+        jobs.activate(build["id"], build["approval_hash"], build["base_build_id"], "synthetic-admin")
+    assert TEXT_A in bodies() and TEXT_B not in bodies()
+
+
+def test_original_revision_text_survives_replacement(vectors):
+    first = ingest()
+    ingest(TEXT_B)
+    assert db.one("SELECT original_text FROM knowledge_revision_originals WHERE revision_id=?", (first["revision_id"],))["original_text"] == TEXT_A
+
+
+def test_reconciliation_detects_vector_corruption_and_repairs_new_generation(vectors):
+    first = ingest()
+    jobs.process_one(first["job_id"])
+    head = db.one("SELECT b.* FROM index_builds b JOIN knowledge_index_heads h ON h.build_id=b.id")
+    active = retrieval.named_collection(head["collection_name"])
+    identifier = next(iter(active.rows))
+    vector, metadata, body = active.rows[identifier]
+    active.rows[identifier] = ([0., 1.], metadata, body)
+    report = jobs.reconcile()
+    assert report["mismatched_ids"] == [identifier]
+    jobs.process_one(report["compensation_job_id"])
+    candidate = db.one("SELECT b.* FROM index_builds b JOIN knowledge_jobs j ON j.build_id=b.id WHERE j.id=?", (report["compensation_job_id"],))
+    assert candidate["status"] == "awaiting_approval" and candidate["collection_name"] != head["collection_name"]
+    assert active.rows[identifier][0] == [0., 1.]
+    jobs.activate(candidate["id"], candidate["approval_hash"], head["id"], "synthetic-admin")
+    assert jobs.reconcile()["status"] == "consistent"
+
+
+def test_structured_fields_bind_exact_verified_original_and_active_revision(catalog):
+    from app.knowledge_ingestion.records import RecordInput, register, for_chunks
+    first = ingest()
+    identifier = db.one("SELECT chunk_id FROM chunk_sources WHERE revision_id=?", (first["revision_id"],))["chunk_id"]
+    payload = {"revision_id": first["revision_id"], "kind": "formula", "fields": [{"field": "name", "value": "桂枝汤", "quote": "桂枝汤", "start_char": 0, "end_char": 3, "chunk_id": identifier}]}
+    saved = register(RecordInput.model_validate(payload), "synthetic-manager")
+    assert register(RecordInput.model_validate(payload), "synthetic-manager") == saved
+    assert for_chunks([identifier])[identifier][0]["fields"][0]["value"] == "桂枝汤"
+    payload["fields"][0]["value"] = "无依据的药材"
+    with pytest.raises(ValueError):
+        register(RecordInput.model_validate(payload), "synthetic-manager")
+    ingest(TEXT_B)
+    assert not for_chunks([identifier])
+
+
+def test_embedding_config_and_collection_switch_together_after_approval(vectors, monkeypatch):
+    monkeypatch.setenv("QIWEN_EMBEDDING_MODEL", "synthetic-old-model")
+    first = ingest()
+    jobs.process_one(first["job_id"])
+    with db.connection() as conn:
+        old = dict(retrieval.active_build(conn))
+    monkeypatch.setenv("QIWEN_EMBEDDING_MODEL", "synthetic-new-model")
+    with db.connection() as conn:
+        job_id = service.enqueue_index(conn, full_rebuild=True)
+    jobs.process_one(job_id)
+    candidate = db.one("SELECT b.* FROM index_builds b JOIN knowledge_jobs j ON j.build_id=b.id WHERE j.id=?", (job_id,))
+    observed = []
+    def inspect_snapshot(*args):
+        observed.append(retrieval.read_index_snapshot.get())
+        return [], {}
+    monkeypatch.setattr(retrieval, "_retrieve_candidates", inspect_snapshot)
+    retrieval.retrieve_candidates({})
+    assert observed[-1]["config"]["model_name"] == "synthetic-old-model"
+    assert observed[-1]["collection_name"] == old["collection_name"]
+    jobs.activate(candidate["id"], candidate["approval_hash"], old["id"], "synthetic-admin")
+    retrieval.retrieve_candidates({})
+    assert observed[-1]["config"]["model_name"] == "synthetic-new-model"
+    assert observed[-1]["collection_name"] == candidate["collection_name"]
+    jobs.activate(old["id"], old["approval_hash"], candidate["id"], "synthetic-admin", rollback=True)
+    retrieval.retrieve_candidates({})
+    assert observed[-1]["config"]["model_name"] == "synthetic-old-model"
 
 
 def test_obsolete_job_does_not_publish_newer_sources(vectors):

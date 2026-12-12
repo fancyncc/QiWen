@@ -8,6 +8,7 @@ from .artifacts import execute_expert
 
 
 def build(workflow):
+    from ..query_understanding import understand
     from ..agents import multi
     from ..verification.engine import finish_auxiliary, execute_review
     from ..verification.permits import verify
@@ -70,13 +71,14 @@ def build(workflow):
         ("episode_write", workflow.episode_write), ("finish", final_check)):
         graph.add_node(name, workflow.instrument(name, function))
     graph.add_node("workflow_start", workflow.instrument("workflow_start", execution.start))
+    graph.add_node("query_understanding", workflow.instrument("query_understanding", understand))
     for stage, handler in zip(ORDER[:3], (multi.bianzheng_agent, multi.formula_agent, multi.herb_agent)):
         graph.add_node(stage, professional_node(stage, handler))
     graph.add_node("reviewer", review_node)
     graph.add_node("auxiliary", finish_auxiliary)
     graph.add_edge(START, "prepare")
-    for before, after in zip(("prepare", "document_parse", "subject_resolve", "episode_resolve", "profile_load"),
-                             ("document_parse", "subject_resolve", "episode_resolve", "profile_load", "pre_safety")):
+    for before, after in zip(("prepare", "document_parse", "query_understanding", "subject_resolve", "episode_resolve", "profile_load"),
+                             ("document_parse", "query_understanding", "subject_resolve", "episode_resolve", "profile_load", "pre_safety")):
         graph.add_edge(before, after)
     graph.add_conditional_edges("pre_safety", workflow.pre_safety_route, {"blocked": "auxiliary", "allowed": "inquiry"})
     graph.add_edge("inquiry", "main_route")

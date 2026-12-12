@@ -14,7 +14,8 @@ class ToolRepeated(ValueError):
 def success_fields(result):
     status = "success"
     if isinstance(result, dict):
-        if result.get("status") in {"no_match", "no_source_match"} or result.get("found") is False:
+        if (result.get("status") in {"no_match", "no_source_match"} or result.get("found") is False
+                or any(key in result and result[key] == [] for key in ("documents", "formulas", "evidence"))):
             status = "no_match"
         trace = result.get("retrieval_trace", {})
         if trace.get("outcome") in {"timeout", "model_unavailable", "dependency_error"}:
@@ -34,4 +35,4 @@ def failure_fields(exc):
         code, feedback = "timeout", "工具超时，请说明证据缺口，不要重复同一失败请求。"
     else:
         code, feedback = "dependency_unavailable", "工具依赖不可用，请保留已有证据并说明限制。"
-    return {"outcome": "failed", "error_code": code, "retryable": code == "invalid_arguments", "feedback": feedback}
+    return {"outcome": "failed", "error_code": code, "retryable": code in {"timeout", "dependency_unavailable"}, "feedback": feedback}

@@ -18,6 +18,20 @@ function makeSSEStream(events: object[]): ReadableStream<Uint8Array> {
 describe("streamChat (SSE 解析)", () => {
   afterEach(() => { vi.useRealTimers(); });
 
+  it("注册前停止遇到404时持久登记停止意图，迟到请求不能再执行", async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(new ReadableStream(), { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetcher);
+    const running = streamChat({ message: "合成症状" }, { signal: controller.signal, onEvent: vi.fn() });
+    await Promise.resolve();
+    controller.abort("user_stop");
+    await running;
+    await vi.waitFor(() => expect(fetcher.mock.calls.at(-1)?.[0]).toMatch(/\/stop-intent$/));
+  });
+
   it("切换对话仅断开流，不发送取消请求", async () => {
     const controller = new AbortController();
     const fetcher = vi.fn().mockResolvedValue({ ok: true, status: 200, body: new ReadableStream() });

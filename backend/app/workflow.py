@@ -37,6 +37,14 @@ from .stage_acceptance import accept_stage, scope_signature, StageRejected
 
 
 class FlowState(TypedDict, total=False):
+    query_understanding: dict
+    query_plan: list[dict]
+    clinical_message: str
+    knowledge_subqueries: list[str]
+    profile_update_proposal: dict | None
+    thread_history_records: list[dict]
+    history_requested: bool
+    knowledge_query_items: list[dict]
     architecture_version: str
     policy_version: str
     workflow_state: dict
@@ -175,11 +183,11 @@ def document_parse(state: FlowState) -> FlowState:
 
 
 def attachment_text(state: dict) -> str:
-    run = one("SELECT source_files FROM chat_runs WHERE id=? AND user_id=?", (state.get("run_id", ""), state.get("user_id", "")))
+    run = one("SELECT source_files FROM chat_runs WHERE id=? AND user_id=? AND thread_id=?", (state.get("run_id", ""), state.get("user_id", ""), state.get("thread_id", "")))
     ids = json.loads(run["source_files"]) if run else []
     if not ids:
         return state.get("file_text", "")
-    rows = [one("SELECT original_name,extracted_text FROM uploads WHERE id=? AND user_id=?", (id, state["user_id"])) for id in ids]
+    rows = [one("SELECT original_name,extracted_text FROM uploads WHERE id=? AND user_id=? AND thread_id=?", (id, state["user_id"], state.get("thread_id", ""))) for id in ids]
     return "\n".join(f"{row['original_name']}: {row['extracted_text']}" for row in rows if row)
 
 
@@ -215,7 +223,7 @@ def subject_resolve(state: FlowState) -> FlowState:
     previous = safety_store.load_state(state["user_id"], state["thread_id"])
     run = one("SELECT source_message_id,source_files FROM chat_runs WHERE id=? AND user_id=?", (state.get("run_id", ""), state["user_id"]))
     source_id = run["source_message_id"] if run else state.get("source_message_id", "")
-    text, attached = state.get("message", ""), attachment_text(state)
+    text, attached = state.get("clinical_message", state.get("message", "")), attachment_text(state)
     current_symptoms = symptom_parser.extract(text, subject="unknown", message_id=source_id, thread_id=state["thread_id"])
     attached_symptoms = symptom_parser.extract(attached, subject="unknown", message_id=source_id,
                                               thread_id=state["thread_id"], kind="attachment")
@@ -236,6 +244,8 @@ def subject_resolve(state: FlowState) -> FlowState:
     from .knowledge import is_followup
     knowledge = not urgent and ((general and not personal_report and not risks) or not clinical or
                                 (is_followup(text) and not personal_report and not risks and not current_symptoms and not attached))
+    if state.get("knowledge_subqueries") and not text.strip():
+        knowledge = True
     if knowledge:
         safe, current = make_context({}, text, "", message_id=source_id, thread_id=state["thread_id"])
         safe.update(subject="unknown", subject_confirmed=False, identity_required=False)
@@ -244,6 +254,14 @@ def subject_resolve(state: FlowState) -> FlowState:
                 "source_message_id": source_id, "symptom_facts": [], "symptom_pending": None,
                 "pending_context": "", "pending_question": "", "inquiry_answers": [], "pending_inquiry": {}, "inquiry_observations": []}
     safe, current = make_context(previous, text, attached, message_id=source_id, thread_id=state["thread_id"])
+    if (not safe.get("subject_confirmed") and not safe.get("pending")
+            and (previous.get("pending") or {}).get("key") != "subject" and not previous.get("subject", "").startswith("other:")
+            and not re.search(r"不是我|不是本人|她|(?<!其)他|别人|朋友|同事|家属|妈妈|母亲|爸爸|父亲|孩子|两个人|分别", text)):
+        safe.update(subject="self", subject_confirmed=True,
+                    subject_evidence={"message_id": source_id, "thread_id": state["thread_id"], "default_self": True})
+        for fact in [*safe.get("facts", []), *current]:
+            if fact.get("subject") == "unknown" and fact.get("source", {}).get("kind") == "message":
+                fact["subject"] = "self"
     if re.search(r"两个孩子|两位孩子|大宝.*二宝|哥哥.*弟弟", text):
         safe.update(subject="unknown", subject_confirmed=False, pending={"key": "subject", "subject": "unknown"})
     safe["identity_required"] = True
@@ -475,7 +493,9 @@ def ingest_clinical_input(state: FlowState, *, collected_at=None) -> FlowState:
     from .requirements import is_requirements_query
     if is_requirements_query(state):
         return {}
-    text = state.get("message", "")
+    text = state.get("clinical_message", state.get("message", ""))
+    if not text.strip():
+        return {}
     previous = state.get("pending_context") or ""
     current = text + ("；附件：" + state["file_text"][:800] if state.get("file_text") else "")
     combined = f"{previous}；{current}" if previous else current
@@ -493,6 +513,9 @@ def ingest_clinical_input(state: FlowState, *, collected_at=None) -> FlowState:
     if not new:
         for clause in re.finditer(r"[^，,。；;！？!?\n]+", text):
             new += symptom_parser.bind_details(facts, clause[0], **source, start=clause.start())
+    if re.search(r"说错|更正|纠正|实际是", text):
+        for fact in new:
+            fact["correction"] = True
     new += symptom_parser.extract(attachment_text(state), **source, kind="attachment")
     for fact in new:
         fact["episode_id"] = state.get("episode_id", "")
@@ -1153,6 +1176,10 @@ def instrument(name: str, function):
             else:
                 result = function(state)
 
+            if name in {"pre_safety", "inquiry"}:
+                from .conversation_store import commit_input
+                result = {**result, **commit_input({**state, **result})}
+
             if context:
                 context.check()
                 if role in {"bianzheng", "formula", "herb", "reviewer", "safety", "finish"}:
@@ -1310,6 +1337,25 @@ async def run_flow(thread_id: str, mode: str, message: str, profile: dict, file_
         state = {"workflow_mode": "multi", "message": message, "profile": profile, "file_text": model_excerpt(file_text),
                  "thread_id": thread_id, "user_id": user_id, "run_id": run_id}
         config = {"configurable": {"thread_id": run_id}, "recursion_limit": 100}
+        context = invocation.get()
+        if context and context.recovering:
+            saved = await graph.aget_state(config)
+            if saved.values:
+                if saved.values.get("thread_id") != thread_id or saved.values.get("user_id") != user_id or saved.values.get("run_id") != run_id:
+                    raise RuntimeError("Recovery checkpoint scope mismatch")
+                live = safety_store.load_state(user_id, thread_id)
+                if saved.values.get("safety_state_version", live["version"]) != live["version"]:
+                    receipt = one("SELECT 1 FROM conversation_input_commits WHERE run_id=? AND state_version=?", (run_id, live["version"]))
+                    if not receipt or not saved.next or not set(saved.next) <= {"pre_safety", "inquiry"}:
+                        raise RuntimeError("Recovery checkpoint facts changed; execution blocked")
+                    # The business transaction can commit immediately before a
+                    # checkpoint write. Reconcile only this run's exact receipt;
+                    # unrelated fact changes still block recovery.
+                    clinical = live.get("clinical", {}).get(live.get("subject"), {})
+                    restored = {"safety_state": live, "safety_state_version": live["version"], "symptom_facts": live.get("symptom_facts", [])}
+                    restored.update({key: value for key, value in clinical.items() if value is not None and key in {"pending_context", "pending_question", "symptom_pending", "inquiry_answers", "pending_inquiry", "inquiry_observations", "clinical_input_message_ids"}})
+                    await graph.aupdate_state(config, restored)
+                state = None
         attempts = {}
         async for kind, data in graph.astream(state, config=config, stream_mode=["custom", "updates"]):
             if kind == "custom":

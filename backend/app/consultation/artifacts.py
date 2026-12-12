@@ -51,12 +51,14 @@ def _candidate(state, data, assessment):
 def _payload(stage, state, data, raw, observations):
     refs = {a.expert: artifact_ref(a) for a in active_artifacts(data)}
     if stage == "bianzheng":
-        return BianzhengPayload(syndrome=raw.get("syndrome", ""), conclusion=raw.get("conclusion", ""), summary=raw.get("summary", ""),
+        return BianzhengPayload(knowledge_answers=raw.get("knowledge_answers", []), historical_fact_ids=raw.get("historical_fact_ids", []), syndrome_assessments=raw.get("syndrome_assessments", []), constitution_assessments=raw.get("constitution_assessments", []),
+            conclusion=raw.get("conclusion", ""), summary=raw.get("summary", ""),
             supporting_fact_ids=raw.get("supporting_fact_ids", []), opposing_fact_ids=raw.get("opposing_fact_ids", []),
-            clinical_basis=[ClinicalBasisItem(basis_id=str(uuid4()), statement=value, supporting_fact_ids=[], evidence_ids=[])
+            clinical_basis=[ClinicalBasisItem(basis_id=str(uuid4()), statement=value["statement"], supporting_fact_ids=value["supporting_fact_ids"],
+                                             opposing_fact_ids=value.get("opposing_fact_ids", []), evidence_ids=value["evidence_ids"])
                             for value in raw.get("clinical_basis", [])],
-            differentials=[DifferentialItem(name=value[:200], supporting_fact_ids=[], opposing_fact_ids=[], unknown_items=[], explanation=value)
-                           for value in raw.get("differentials", [])], treatment_principle=raw.get("treatment_principle", ""), confidence=raw.get("confidence"))
+            differentials=[DifferentialItem(**value)
+                           for value in raw.get("differentials", [])], treatment_principle=raw.get("treatment_principle", ""))
     if stage == "formula":
         candidate = _candidate(state, data, refs["bianzheng"])
         data["candidate"] = candidate.model_dump() if candidate else None

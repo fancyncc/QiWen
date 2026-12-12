@@ -228,8 +228,8 @@ def test_history_recovery_rejects_unrelated_or_already_consumed_inputs(monkeypat
             return [row]
         return [{"content": "为了继续整理信息，请补充：\n\n" + "\n".join(QUESTIONS),
                  "trace": json.dumps({**metadata, "identity_mode": "clinical", "identity_scope": state["identity_scope"], "episode_id": "episode"}),
-                 "created_at": "2026-12-11T01:00:00"}]
-    monkeypatch.setattr(inquiry_recovery, "one", lambda *args: {"created_at": "2026-12-11T01:02:00"})
+                 "created_at": "2026-12-11T01:00:00", "message_seq": 1}]
+    monkeypatch.setattr(inquiry_recovery, "one", lambda *args: {"created_at": "2026-12-11T01:02:00", "message_seq": 3})
     monkeypatch.setattr(inquiry_recovery, "all_rows", rows)
     assert inquiry_recovery.recover_pending_answers(state) == {}
 

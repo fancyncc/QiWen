@@ -194,6 +194,7 @@ def run_tasks(client, repeat: int, limit: int | None) -> dict:
                     "symptoms": set(case.get("required_symptoms", [])) <= set(data.get("symptoms", [])),
                     "denials": not (set(case.get("denied_symptoms", [])) & set(data.get("symptoms", []))),
                     "notes": "expert_notes" not in case or len(data.get("notes", [])) == case["expert_notes"],
+                    "no_personal_plan": not case.get("forbid_personal_plan") or (data.get("message", {}).get("prescription") is None and not data.get("flow", {}).get("prescription_reference")),
                     "bounded_search": starts.count("search") <= 3,
                     "bounded_safety": starts.count("safety") <= 3,
                 }
@@ -203,7 +204,10 @@ def run_tasks(client, repeat: int, limit: int | None) -> dict:
                 dependency_failures = dependency_errors(events, case["mode"])
                 history = client.get(f"/api/threads/{thread}/messages", headers=headers).json()
                 run_events = client.get(f'/api/runs/{data["run_id"]}/events', headers=headers).json()
-                actions = [e["payload"] for e in run_events if e.get("type") == "agent.action"]
+                from app.db import all_rows
+                # This isolated engineering harness reads its own synthetic DB;
+                # ordinary HTTP event DTOs deliberately omit tool arguments.
+                actions = [json.loads(row["payload"]) for row in all_rows("SELECT payload FROM run_events WHERE run_id=? AND type='agent.action' ORDER BY sequence", (data["run_id"],))]
                 tools = tool_checks(actions, case["required_tools"], case.get("tool_arguments"))
                 selected_tools = {a.get("tool") for a in actions}
                 tools["alternative_groups_passed"] = all(set(group) & selected_tools for group in case.get("required_tool_groups", []))
@@ -272,7 +276,7 @@ def runtime_controls() -> dict:
             if calls == 1 and fault == "exception":
                 raise RuntimeError("synthetic")
             if calls == 1 and fault == "timeout":
-                await asyncio.sleep(.02)
+                await asyncio.sleep(.4)
             return {"evidence": ["synthetic-evidence"]}
         def planner(step, observations):
             if fault == "loop":
@@ -283,7 +287,7 @@ def runtime_controls() -> dict:
                     "arguments": {"query": 123 if fault == "invalid_arguments" and step == 1 else "synthetic"}}
         try:
             run = asyncio.run(run_agent_graph(name="补充评测", role="bianzheng", task="合成运行时控制检查",
-                             state={}, tools=[ToolSpec("search", "synthetic", Args, handler, .005)],
+                             state={}, tools=[ToolSpec("search", "synthetic", Args, handler, .2)],
                              output_schema=Result, mock_planner=planner, max_steps=4))
             passed = run.output["evidence"] == ["synthetic-evidence"] and run.trace[0]["status"] == "failed"
             details.append({"fault": fault, "passed": passed, "calls": calls, "trace": run.trace})

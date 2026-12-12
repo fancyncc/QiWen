@@ -14,7 +14,7 @@ describe("RunEvidence", () => {
   });
   it("显示查询、验收和预算停止原因，刷新后仍可读取", async () => {
     vi.mocked(api.getRunEvidence).mockResolvedValue({
-      timeline: [{ sequence: 1, type: "agent.observation", tool: "search_classics", status: "success" }],
+      timeline: [{ sequence: 1, type: "agent.observation", tool: "search_classics", status: "success", outcome: "success" }],
       stage_acceptances: [{ stage: "bianzheng", status: "insufficient_evidence" }],
       stop_reason: { code: "budget_exhausted" }, budget: { used: { model_requests: 3, tool_calls: 2 } },
     });

@@ -10,7 +10,9 @@ from .context import ContextBudgetError
 
 def estimate(value) -> int:
     # UTF-8 byte bound is deliberately conservative; no unknown tokenizer guess.
-    return len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
+    # Matches httpx's actual JSON wire serialization; still one UTF-8 byte per
+    # estimated token plus the separate protocol reserve, never a tokenizer guess.
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
 def budget_request(messages: list[dict], tools: list[dict], role: str):
@@ -48,7 +50,7 @@ def budget_conversation(system: str, messages: list[dict], role: str, *, remaini
     dropped = []
     while True:
         instruction = system + ("\n较早工具轮次因预算被整组省略。只能依据当前可见工具证据，不得引用已省略结果。" if dropped else "")
-        payload = json.dumps({"conversation": packed, "remaining_decision_rounds": remaining}, ensure_ascii=False)
+        payload = json.dumps({"conversation": packed, "remaining_decision_rounds": remaining}, ensure_ascii=False, separators=(",", ":"))
         try:
             budget_request([{"role": "system", "content": instruction}, {"role": "user", "content": payload}], [], role)
             return payload, dropped

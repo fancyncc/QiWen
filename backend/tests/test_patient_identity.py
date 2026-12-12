@@ -71,24 +71,27 @@ def test_identity_confirmation_preserves_complaint_and_does_not_read_self_for_mo
             return original(db, user_id)
         monkeypatch.setattr(safety_store, "effective_profile", profile)
         first = chat(client, h, "咳嗽三天怎么办")
-        assert "这次是你本人" in first["response"]
-        assert first["trace"]["safety"]["subject"] == "unknown"
-        assert not first.get("prescription") and not calls
+        assert "这次是你本人" not in first["response"]
+        assert first["trace"]["safety"]["subject"] == "self"
+        assert not first.get("prescription") and calls
+        calls.clear()
         knowledge = chat(client, h, "什么是阴虚？", first["thread_id"])
         assert knowledge["trace"]["identity_mode"] == "knowledge" and not calls
         state = json.loads(one("SELECT state FROM thread_safety_state WHERE thread_id=?", (first["thread_id"],))["state"])
-        assert state["pending"]["key"] == "subject" and "咳嗽" in state["episode"]
-        mother = chat(client, h, "替妈妈问", first["thread_id"])
+        assert state["subject"] == "self" and any(f["symptom"] == "咳嗽" for f in state["symptom_facts"])
+        mother = chat(client, h, "替妈妈问，她头痛三天", first["thread_id"])
         assert mother["trace"]["safety"]["subject"] == "other:母亲"
-        assert "咳嗽" in mother["symptoms"] and "这次是你本人" not in mother["response"] and not calls
+        assert "头痛" in mother["symptoms"] and "咳嗽" not in mother["symptoms"]
+        assert "这次是你本人" not in mother["response"] and not calls
         assert mother["intent_type"] == "consult"  # Identity alone does not supply missing clinical detail.
-        next_turn = chat(client, h, "三天，有痰", first["thread_id"])
+        next_turn = chat(client, h, "三天，有恶心", first["thread_id"])
         assert next_turn["trace"]["safety"]["subject"] == "other:母亲" and not calls
         assert not suggestions(client, h, first["thread_id"])["items"]
         assert not one("SELECT summary FROM profile_memories WHERE thread_id=?", (first["thread_id"],))
         self_turn = chat(client, h, "现在换成问我自己，我失眠三天，白天疲劳", first["thread_id"])
         assert self_turn["trace"]["safety"]["subject"] == "self" and calls
-        assert "咳嗽" not in self_turn["symptoms"] and "药材清单已隐藏" in self_turn["response"]
+        assert "咳嗽" in self_turn["symptoms"] and "头痛" not in self_turn["symptoms"] and "恶心" not in self_turn["symptoms"]
+        assert "药材清单已隐藏" in self_turn["response"]
 
 
 def test_unknown_allergy_needs_identity_before_self_save_and_urgent_does_not_wait():
@@ -96,13 +99,9 @@ def test_unknown_allergy_needs_identity_before_self_save_and_urgent_does_not_wai
         token, uid = register(client, "save_scope_" + uuid4().hex[:8])
         h = auth(token)
         first = chat(client, h, "对甘草过敏")
-        assert not suggestions(client, h, first["thread_id"])["items"]
+        assert suggestions(client, h, first["thread_id"])["items"]
         saved = json.loads(one("SELECT state FROM thread_safety_state WHERE thread_id=?", (first["thread_id"],))["state"])
-        old_fact = saved["facts"][0]
-        with connection() as db:
-            db.execute("INSERT INTO profile_suggestions(id,user_id,thread_id,run_id,dedup_key,fact,status,created_at,updated_at) VALUES(?,?,?,?,?,?,'pending',?,?)",
-                       (str(uuid4()), uid, first["thread_id"], first["run_id"], candidate_key(old_fact), json.dumps(old_fact), now(), now()))
-        assert not suggestions(client, h, first["thread_id"])["items"]
+        assert saved["subject"] == "self" and saved["subject_confirmed"]
         confirmed = chat(client, h, "是我本人", first["thread_id"])
         items = suggestions(client, h, first["thread_id"])["items"]
         assert confirmed["trace"]["safety"]["subject_confirmed"] and items[0]["fact"]["subject"] == "self"
@@ -120,9 +119,10 @@ def test_skipped_identity_remains_generic():
     with TestClient(app) as client:
         token, _ = register(client, "skip_" + uuid4().hex[:8])
         h = auth(token)
-        first = chat(client, h, "咳嗽三天怎么办")
+        first = chat(client, h, "不是本人，未说明问诊对象，咳嗽三天怎么办")
         skipped = chat(client, h, "不方便说，跳过", first["thread_id"])
-        assert "一般信息" in skipped["response"] and not skipped.get("prescription")
+        assert not skipped.get("prescription") and not skipped["verification"]["main_chain_completed"]
+        assert "这次是你本人" not in skipped["response"]
         assert not skipped["trace"]["safety"]["subject_confirmed"]
 
 
@@ -138,7 +138,8 @@ def test_final_identity_scope_mismatch_cannot_commit(monkeypatch):
         failure = one("SELECT m.trace,m.intent_type FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.user_id=? AND m.role='assistant'", (uid,))
         assert failure and json.loads(failure["trace"])["status"] == "failed"
         assert not one("SELECT 1 FROM chat_runs WHERE user_id=? AND status='completed'", (uid,))
-        assert not one("SELECT 1 FROM thread_safety_state WHERE user_id=?", (uid,))
+        assert one("SELECT 1 FROM thread_safety_state WHERE user_id=?", (uid,))  # Committed user input survives downstream rejection.
+        assert not one("SELECT 1 FROM conversation_summary_tasks WHERE user_id=?", (uid,))
 
 
 def test_old_unscoped_summary_is_excluded(memory_db):

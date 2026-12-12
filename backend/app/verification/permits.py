@@ -22,7 +22,6 @@ def verify(state, context, db=None):
     if db is None:
         with connection() as current:
             return verify(state, context, current)
-    context.check()
     data = state.get("workflow_state", {})
     if not data.get("permit") or not data.get("draft"):
         reject("missing_stage")
@@ -32,6 +31,7 @@ def verify(state, context, db=None):
     run = db.execute("SELECT * FROM chat_runs WHERE id=? AND user_id=? AND thread_id=?", (state["run_id"], state["user_id"], state["thread_id"])).fetchone()
     if not row or row["status"] != "issued" or not run or run["status"] != "running":
         reject("candidate_changed")
+    context.check()
     stored = ReleasePermit.model_validate_json(row["payload_json"])
     if stored != permit or permit.policy_version != POLICY or run["architecture_version"] != ARCHITECTURE or run["policy_version"] != POLICY:
         reject("candidate_changed")

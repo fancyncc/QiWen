@@ -40,7 +40,7 @@ class Expected(Strict):
 
 
 class Fixture(Strict):
-    version: Literal[1]
+    version: Literal[1, 2]
     data_policy: Literal["isolated_synthetic_only"]
     id: str = Field(pattern=r"^[a-z0-9_-]{1,80}$")
     stage: Literal["bianzheng", "formula", "herb"]
@@ -146,6 +146,8 @@ def main() -> int:
     try:
         # CLI must start in a fresh process; never bind fixtures to the production DB.
         with environment("mock_contract"):
+            from app.db import init_db
+            init_db()
             for path in args.fixture:
                 if path.stat().st_size > 4_000_000:
                     raise ValueError("Fixture too large")

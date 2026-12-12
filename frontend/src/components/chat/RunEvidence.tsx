@@ -8,7 +8,7 @@ type Replay = {
   stop_reason?: { code?: string; resource?: string };
   budget?: { used?: Record<string, number> };
   stage_acceptances?: { stage: string; status: string }[];
-  timeline: { sequence: number; type: string; tool?: string; status?: string }[];
+  timeline: { sequence: number; type: string; tool?: string; status?: string; outcome?: string; retry_count?: number }[];
   has_more?: boolean;
   next_after_sequence?: number | null;
 };
@@ -26,6 +26,8 @@ const outcomes: Record<string, string> = {
   step_limit: "已达到行动步数上限", service_restart: "服务重启，已停止", service_failure: "服务处理失败",
 };
 const statuses: Record<string, string> = { passed: "通过", needs_input: "待补充", insufficient_evidence: "证据不足", rejected: "未通过" };
+const toolOutcomes: Record<string, string> = { success: "已返回结果", no_match: "未找到相关证据", dependency_unavailable: "检索依赖暂不可用",
+  retry_exhausted: "重试次数已用完，未取得有效结果", failed: "调用失败", in_progress: "正在执行" };
 
 export function RunEvidence({ runId, streaming }: { runId?: string; streaming: boolean }) {
   const [open, setOpen] = useState(false);
@@ -60,7 +62,7 @@ export function RunEvidence({ runId, streaming }: { runId?: string; streaming: b
       {stop ? ` · ${outcomes[stop] ?? "本轮已停止"}` : ""}</summary>
     <div className="mt-2 space-y-1" aria-live="polite">
       {failed ? <p>暂时无法读取取证记录，可稍后重新展开。</p> : !replay ? <p>正在读取记录…</p> : <>
-        {observations.map((entry) => <p key={entry.sequence}>{tools[entry.tool ?? ""] ?? "资料查询"}：{entry.status === "success" ? "已返回结果" : "未完成"}</p>)}
+        {observations.map((entry) => <p key={entry.sequence}>{tools[entry.tool ?? ""] ?? "资料查询"}：{toolOutcomes[entry.outcome ?? ""] ?? (entry.status === "failed" ? "调用失败" : "调用已结束，结果状态未记录")}{entry.retry_count ? `（已重试 ${entry.retry_count} 次）` : ""}</p>)}
         {replay.stage_acceptances?.map((entry, index) => <p key={`${entry.stage}-${index}`}>
           {{ bianzheng: "辨证", formula: "方剂", herb: "本草", reviewer: "独立审查", safety: "安全检查", finish: "最终检查" }[entry.stage] ?? "阶段"}：{statuses[entry.status] ?? "已记录"}
         </p>)}

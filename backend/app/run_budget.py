@@ -87,6 +87,7 @@ class RunBudget:
 
     def snapshot(self) -> dict:
         return {"limits": {**self.limits, "duration_seconds": self.duration_seconds},
+                "elapsed_seconds": max(0, time.monotonic() - self.started),
                 "used": dict(self.used), "exhausted": self.exhausted,
                 "known_tokens": self.known_tokens,
                 "unknown_usage_requests": self.unknown_usage_requests,

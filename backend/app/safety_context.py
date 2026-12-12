@@ -26,6 +26,8 @@ def subject_of(text: str, inherited: str = "unknown") -> str:
         return "other:" + entity
     if re.search(r"(?:替|帮|为|给)(?:她|他)(?:们)?", text):
         return inherited if inherited.startswith("other:") else "other:未明确"
+    if re.search(r"不是(?:我(?:本人|自己)?|本人)", text):
+        return "unknown"
     if re.search(r"我(?!的?(?:" + FAMILY + r"))|本人|我自己", text) and not re.search(r"不是(?:我(?:本人|自己)?|本人)", text):
         return "self"
     if re.search(r"她|(?<!其)他", text):
@@ -288,7 +290,7 @@ def make_context(saved: dict, text: str, attachment: str, *, message_id="", thre
     # default into an identity confirmation.
     if not state["subject_confirmed"]:
         state["subject"] = "unknown"
-    if re.fullmatch(r"不是(?:我(?:本人|自己)?|本人)[。！! ]*", text.strip()):
+    if re.search(r"不是(?:我(?:本人|自己)?|本人)", text):
         state.update(subject="unknown", subject_confirmed=False, pending={"key": "subject", "subject": "unknown"})
     subjects = set()
     inherited = state["subject"] if state["subject_confirmed"] else "unknown"
@@ -299,7 +301,7 @@ def make_context(saved: dict, text: str, attachment: str, *, message_id="", thre
             inherited = who
     subjects.update("other:" + FAMILY_ALIASES.get(m[0], m[0])
                     for m in re.finditer(FAMILY, text))
-    if re.search(r"我(?!的?(?:" + FAMILY + r"))|本人", text):
+    if re.search(r"我(?!的?(?:" + FAMILY + r"))|本人", text) and not re.search(r"不是(?:我(?:本人|自己)?|本人)", text):
         subjects.add("self")
     if re.search(r"她|(?<!其)他", text):
         named = {who for who in subjects if who.startswith("other:") and who != "other:未明确"}

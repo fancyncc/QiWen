@@ -1,0 +1,1851 @@
+{
+  "contracts": {
+    "ChangeSet": {
+      "$defs": {
+        "Dependency": {
+          "additionalProperties": false,
+          "properties": {
+            "fact_version_id": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Fact Version Id",
+              "type": "string"
+            },
+            "usage": {
+              "enum": [
+                "current",
+                "historical"
+              ],
+              "title": "Usage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "fact_version_id",
+            "usage"
+          ],
+          "title": "Dependency",
+          "type": "object"
+        },
+        "Item": {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "maxLength": 1400,
+              "minLength": 1,
+              "title": "Content",
+              "type": "string"
+            },
+            "fact_dependencies": {
+              "items": {
+                "$ref": "#/$defs/Dependency"
+              },
+              "maxItems": 64,
+              "title": "Fact Dependencies",
+              "type": "array"
+            },
+            "source_message_ids": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Source Message Ids",
+              "type": "array"
+            },
+            "speaker": {
+              "enum": [
+                "user_statement",
+                "assistant_explanation",
+                "professional_assessment",
+                "unconfirmed"
+              ],
+              "title": "Speaker",
+              "type": "string"
+            },
+            "topic_id": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Topic Id",
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "TOPIC_CONTEXT",
+                "CONSULTATION_CONTEXT",
+                "CORRECTION_CONTEXT",
+                "KNOWLEDGE_DISCUSSION",
+                "USER_CONCERN",
+                "DECISION_CONTEXT",
+                "OPEN_TOPIC"
+              ],
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "topic_id",
+            "content",
+            "source_message_ids",
+            "fact_dependencies",
+            "speaker"
+          ],
+          "title": "Item",
+          "type": "object"
+        },
+        "Operation": {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "enum": [
+                "ADD",
+                "REPLACE",
+                "KEEP",
+                "INVALIDATE"
+              ],
+              "title": "Action",
+              "type": "string"
+            },
+            "item": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Item"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "target_item_version_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Item Version Id"
+            }
+          },
+          "required": [
+            "action",
+            "target_item_version_id",
+            "item"
+          ],
+          "title": "Operation",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "operations": {
+          "items": {
+            "$ref": "#/$defs/Operation"
+          },
+          "maxItems": 32,
+          "title": "Operations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "operations"
+      ],
+      "title": "ChangeSet",
+      "type": "object"
+    },
+    "EvidenceRequirement": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "default": "bounded",
+          "enum": [
+            "bounded",
+            "exhaustive_requested"
+          ],
+          "title": "Completeness",
+          "type": "string"
+        },
+        "query": {
+          "title": "Query",
+          "type": "string"
+        },
+        "required_objects": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Required Objects",
+          "type": "array"
+        },
+        "requirement_id": {
+          "title": "Requirement Id",
+          "type": "string"
+        },
+        "source_hints": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Source Hints",
+          "type": "array"
+        }
+      },
+      "required": [
+        "requirement_id",
+        "query"
+      ],
+      "title": "EvidenceRequirement",
+      "type": "object"
+    },
+    "QueryPlanProposal": {
+      "$defs": {
+        "PlannedAct": {
+          "additionalProperties": false,
+          "properties": {
+            "act_index": {
+              "maximum": 23,
+              "minimum": 0,
+              "title": "Act Index",
+              "type": "integer"
+            },
+            "depends_on_act_indices": {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 23,
+              "title": "Depends On Act Indices",
+              "type": "array"
+            },
+            "evidence_requirements": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 12,
+              "title": "Evidence Requirements",
+              "type": "array"
+            },
+            "resolved_query": {
+              "maxLength": 2000,
+              "title": "Resolved Query",
+              "type": "string"
+            },
+            "strategy": {
+              "enum": [
+                "commit_input",
+                "knowledge_retrieval",
+                "thread_history",
+                "retain_unresolved"
+              ],
+              "title": "Strategy",
+              "type": "string"
+            }
+          },
+          "required": [
+            "act_index",
+            "depends_on_act_indices",
+            "resolved_query",
+            "evidence_requirements",
+            "strategy"
+          ],
+          "title": "PlannedAct",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/PlannedAct"
+          },
+          "maxItems": 24,
+          "minItems": 1,
+          "title": "Tasks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "tasks"
+      ],
+      "title": "QueryPlanProposal",
+      "type": "object"
+    },
+    "RecordInput": {
+      "$defs": {
+        "SourceField": {
+          "additionalProperties": false,
+          "properties": {
+            "chunk_id": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Chunk Id",
+              "type": "string"
+            },
+            "end_char": {
+              "exclusiveMinimum": 0,
+              "title": "End Char",
+              "type": "integer"
+            },
+            "field": {
+              "maxLength": 40,
+              "minLength": 1,
+              "title": "Field",
+              "type": "string"
+            },
+            "quote": {
+              "maxLength": 3000,
+              "minLength": 1,
+              "title": "Quote",
+              "type": "string"
+            },
+            "start_char": {
+              "minimum": 0,
+              "title": "Start Char",
+              "type": "integer"
+            },
+            "value": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Value",
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value",
+            "quote",
+            "start_char",
+            "end_char",
+            "chunk_id"
+          ],
+          "title": "SourceField",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/SourceField"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "formula",
+            "herb",
+            "syndrome",
+            "constitution"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "revision_id": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Revision Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "revision_id",
+        "kind",
+        "fields"
+      ],
+      "title": "RecordInput",
+      "type": "object"
+    },
+    "RetrievalProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "missing_requirements": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Missing Requirements",
+          "type": "array"
+        },
+        "queries": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Queries",
+          "type": "array"
+        },
+        "strategy": {
+          "enum": [
+            "lexical",
+            "hybrid"
+          ],
+          "title": "Strategy",
+          "type": "string"
+        }
+      },
+      "required": [
+        "strategy",
+        "queries",
+        "missing_requirements"
+      ],
+      "title": "RetrievalProposal",
+      "type": "object"
+    },
+    "SemanticChecks": {
+      "$defs": {
+        "SemanticCheck": {
+          "additionalProperties": false,
+          "properties": {
+            "operation_index": {
+              "minimum": 0,
+              "title": "Operation Index",
+              "type": "integer"
+            },
+            "supported": {
+              "title": "Supported",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "operation_index",
+            "supported"
+          ],
+          "title": "SemanticCheck",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/SemanticCheck"
+          },
+          "maxItems": 32,
+          "title": "Checks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "checks"
+      ],
+      "title": "SemanticChecks",
+      "type": "object"
+    },
+    "Understanding": {
+      "$defs": {
+        "Act": {
+          "additionalProperties": false,
+          "properties": {
+            "end_char": {
+              "minimum": 0,
+              "title": "End Char",
+              "type": "integer"
+            },
+            "resolved_query": {
+              "maxLength": 2000,
+              "title": "Resolved Query",
+              "type": "string"
+            },
+            "start_char": {
+              "minimum": 0,
+              "title": "Start Char",
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "ANSWER_PENDING_QUESTION",
+                "CORRECT_FACT",
+                "REPORT_SYMPTOM",
+                "ASK_KNOWLEDGE",
+                "ASK_HISTORY",
+                "OTHER"
+              ],
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "start_char",
+            "end_char",
+            "resolved_query"
+          ],
+          "title": "Act",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "dialogue_acts": {
+          "items": {
+            "$ref": "#/$defs/Act"
+          },
+          "maxItems": 24,
+          "minItems": 1,
+          "title": "Dialogue Acts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "dialogue_acts"
+      ],
+      "title": "Understanding",
+      "type": "object"
+    }
+  },
+  "schema_version": 1,
+  "tools": {
+    "check_herb_compatibility": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "herbs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Herbs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "herbs"
+        ],
+        "title": "HerbListArgs",
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "passed",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "violations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Violations",
+            "type": "array"
+          },
+          "warning": {
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "violations",
+          "warning"
+        ],
+        "title": "CompatibilityOutput",
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    },
+    "check_user_risks": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "herbs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Herbs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "herbs"
+        ],
+        "title": "HerbListArgs",
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "allergy_risks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allergy Risks",
+            "type": "array"
+          },
+          "medication_interaction_status": {
+            "enum": [
+              "requires_human_review",
+              "unknown"
+            ],
+            "title": "Medication Interaction Status",
+            "type": "string"
+          },
+          "requires_human_review": {
+            "title": "Requires Human Review",
+            "type": "boolean"
+          },
+          "safe": {
+            "title": "Safe",
+            "type": "boolean"
+          },
+          "special_risks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Special Risks",
+            "type": "array"
+          },
+          "uncovered_allergens": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Uncovered Allergens",
+            "type": "array"
+          },
+          "warning": {
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "allergy_risks",
+          "special_risks",
+          "uncovered_allergens",
+          "requires_human_review",
+          "medication_interaction_status",
+          "safe",
+          "warning"
+        ],
+        "title": "RiskOutput",
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    },
+    "get_dosage_evidence": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "LookupHerbArgs",
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "$defs": {
+          "DosageRecord": {
+            "additionalProperties": false,
+            "properties": {
+              "herb_id": {
+                "title": "Herb Id",
+                "type": "string"
+              },
+              "herb_name": {
+                "title": "Herb Name",
+                "type": "string"
+              },
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "max_dose": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Max Dose"
+              },
+              "min_dose": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Min Dose"
+              },
+              "population": {
+                "title": "Population",
+                "type": "string"
+              },
+              "preparation": {
+                "title": "Preparation",
+                "type": "string"
+              },
+              "raw_dosage": {
+                "title": "Raw Dosage",
+                "type": "string"
+              },
+              "reviewed_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reviewed At"
+              },
+              "source": {
+                "title": "Source",
+                "type": "string"
+              },
+              "source_locator": {
+                "title": "Source Locator",
+                "type": "string"
+              },
+              "unit": {
+                "title": "Unit",
+                "type": "string"
+              },
+              "verification_status": {
+                "title": "Verification Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "herb_id",
+              "herb_name",
+              "min_dose",
+              "max_dose",
+              "unit",
+              "raw_dosage",
+              "preparation",
+              "source",
+              "source_locator",
+              "population",
+              "verification_status",
+              "reviewed_at"
+            ],
+            "title": "DosageRecord",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/$defs/DosageRecord"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "herb": {
+            "title": "Herb",
+            "type": "string"
+          }
+        },
+        "required": [
+          "herb",
+          "evidence"
+        ],
+        "title": "DosageOutput",
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    },
+    "get_patient_profile": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "EmptyArgs",
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "$defs": {
+          "JsonValue": {}
+        },
+        "additionalProperties": false,
+        "properties": {
+          "confirmed_facts": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            "title": "Confirmed Facts",
+            "type": "array"
+          },
+          "profile": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "title": "Profile",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "available",
+              "not_applicable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "status",
+          "profile",
+          "confirmed_facts"
+        ],
+        "title": "ProfileOutput",
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    },
+    "lookup_herb": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "LookupHerbArgs",
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "$defs": {
+          "Dosage": {
+            "additionalProperties": false,
+            "properties": {
+              "max": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max"
+              },
+              "min": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Min"
+              },
+              "unit": {
+                "default": "g",
+                "enum": [
+                  "g",
+                  "mg",
+                  "ml",
+                  "unconverted"
+                ],
+                "title": "Unit",
+                "type": "string"
+              }
+            },
+            "title": "Dosage",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "contraindications": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Contraindications"
+          },
+          "dosage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dosage"
+          },
+          "effects": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Effects"
+          },
+          "found": {
+            "title": "Found",
+            "type": "boolean"
+          },
+          "herb_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Herb Id"
+          },
+          "indications": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Indications"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "processing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Processing"
+          },
+          "properties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Properties"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
+          },
+          "source_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Ids",
+            "type": "array"
+          },
+          "structured_dosage": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Dosage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "verification_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Verification Status"
+          }
+        },
+        "required": [
+          "found",
+          "name"
+        ],
+        "title": "HerbOutput",
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    },
+    "read_attachment_excerpt": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_id": {
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Evidence Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence_id"
+        ],
+        "title": "ReadAttachmentArgs",
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "$defs": {
+          "AttachmentDocument": {
+            "additionalProperties": false,
+            "properties": {
+              "chapter": {
+                "title": "Chapter",
+                "type": "string"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              },
+              "evidence_id": {
+                "title": "Evidence Id",
+                "type": "string"
+              },
+              "excerpt": {
+                "title": "Excerpt",
+                "type": "string"
+              },
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "locator": {
+                "$ref": "#/$defs/AttachmentLocator"
+              },
+              "quote": {
+                "title": "Quote",
+                "type": "string"
+              },
+              "revision_id": {
+                "title": "Revision Id",
+                "type": "string"
+              },
+              "source_id": {
+                "title": "Source Id",
+                "type": "string"
+              },
+              "source_type": {
+                "const": "attachment",
+                "title": "Source Type",
+                "type": "string"
+              },
+              "title": {
+                "title": "Title",
+                "type": "string"
+              },
+              "verification_status": {
+                "const": "unconfirmed_attachment",
+                "title": "Verification Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "evidence_id",
+              "source_type",
+              "source_id",
+              "revision_id",
+              "title",
+              "chapter",
+              "locator",
+              "quote",
+              "excerpt",
+              "content_hash",
+              "verification_status"
+            ],
+            "title": "AttachmentDocument",
+            "type": "object"
+          },
+          "AttachmentLocator": {
+            "additionalProperties": false,
+            "properties": {
+              "end": {
+                "title": "End",
+                "type": "integer"
+              },
+              "paragraph": {
+                "title": "Paragraph",
+                "type": "integer"
+              },
+              "start": {
+                "title": "Start",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "paragraph",
+              "start",
+              "end"
+            ],
+            "title": "AttachmentLocator",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/$defs/AttachmentDocument"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "success",
+              "no_match"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "warning": {
+            "default": "",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "documents"
+        ],
+        "title": "AttachmentOutput",
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    },
+    "read_review_artifact": {
+      "input_schema": {
+        "$defs": {
+          "ArtifactRef": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_id": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "payload_sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "revision": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "artifact_id",
+              "revision",
+              "payload_sha256"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "artifact_refs": {
+            "items": {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "artifact_refs"
+        ],
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "artifacts": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "required": [
+          "artifacts"
+        ],
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    },
+    "read_review_evidence": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence_ids": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "evidence_ids"
+        ],
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "evidence"
+        ],
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    },
+    "search_classics": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchArgs",
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "$defs": {
+          "Document": {
+            "additionalProperties": false,
+            "properties": {
+              "chapter": {
+                "title": "Chapter",
+                "type": "string"
+              },
+              "excerpt": {
+                "title": "Excerpt",
+                "type": "string"
+              },
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "retrieval": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Retrieval",
+                "type": "object"
+              },
+              "title": {
+                "title": "Title",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "chapter",
+              "excerpt"
+            ],
+            "title": "Document",
+            "type": "object"
+          },
+          "JsonValue": {}
+        },
+        "additionalProperties": false,
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/$defs/Document"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "retrieval_trace": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "title": "Retrieval Trace",
+            "type": "object"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "warning": {
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "documents",
+          "status",
+          "warning"
+        ],
+        "title": "ClassicsOutput",
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    },
+    "search_current_attachments": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchAttachmentsArgs",
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "$defs": {
+          "AttachmentDocument": {
+            "additionalProperties": false,
+            "properties": {
+              "chapter": {
+                "title": "Chapter",
+                "type": "string"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              },
+              "evidence_id": {
+                "title": "Evidence Id",
+                "type": "string"
+              },
+              "excerpt": {
+                "title": "Excerpt",
+                "type": "string"
+              },
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "locator": {
+                "$ref": "#/$defs/AttachmentLocator"
+              },
+              "quote": {
+                "title": "Quote",
+                "type": "string"
+              },
+              "revision_id": {
+                "title": "Revision Id",
+                "type": "string"
+              },
+              "source_id": {
+                "title": "Source Id",
+                "type": "string"
+              },
+              "source_type": {
+                "const": "attachment",
+                "title": "Source Type",
+                "type": "string"
+              },
+              "title": {
+                "title": "Title",
+                "type": "string"
+              },
+              "verification_status": {
+                "const": "unconfirmed_attachment",
+                "title": "Verification Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "evidence_id",
+              "source_type",
+              "source_id",
+              "revision_id",
+              "title",
+              "chapter",
+              "locator",
+              "quote",
+              "excerpt",
+              "content_hash",
+              "verification_status"
+            ],
+            "title": "AttachmentDocument",
+            "type": "object"
+          },
+          "AttachmentLocator": {
+            "additionalProperties": false,
+            "properties": {
+              "end": {
+                "title": "End",
+                "type": "integer"
+              },
+              "paragraph": {
+                "title": "Paragraph",
+                "type": "integer"
+              },
+              "start": {
+                "title": "Start",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "paragraph",
+              "start",
+              "end"
+            ],
+            "title": "AttachmentLocator",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/$defs/AttachmentDocument"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "success",
+              "no_match"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "warning": {
+            "default": "",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "documents"
+        ],
+        "title": "AttachmentOutput",
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    },
+    "search_formulas": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchArgs",
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "$defs": {
+          "Dosage": {
+            "additionalProperties": false,
+            "properties": {
+              "max": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max"
+              },
+              "min": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Min"
+              },
+              "unit": {
+                "default": "g",
+                "enum": [
+                  "g",
+                  "mg",
+                  "ml",
+                  "unconverted"
+                ],
+                "title": "Unit",
+                "type": "string"
+              }
+            },
+            "title": "Dosage",
+            "type": "object"
+          },
+          "FormulaRow": {
+            "additionalProperties": false,
+            "properties": {
+              "contraindications": {
+                "title": "Contraindications",
+                "type": "string"
+              },
+              "herbs": {
+                "items": {
+                  "$ref": "#/$defs/Herb"
+                },
+                "title": "Herbs",
+                "type": "array"
+              },
+              "indication": {
+                "title": "Indication",
+                "type": "string"
+              },
+              "matched_findings": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Matched Findings",
+                "type": "array"
+              },
+              "matched_terms": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Matched Terms",
+                "type": "array"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "selection_status": {
+                "title": "Selection Status",
+                "type": "string"
+              },
+              "source": {
+                "title": "Source",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "indication",
+              "source",
+              "contraindications",
+              "matched_terms",
+              "matched_findings",
+              "selection_status",
+              "herbs"
+            ],
+            "title": "FormulaRow",
+            "type": "object"
+          },
+          "Herb": {
+            "additionalProperties": false,
+            "properties": {
+              "dosage": {
+                "$ref": "#/$defs/Dosage"
+              },
+              "herb_id": {
+                "maxLength": 100,
+                "minLength": 1,
+                "title": "Herb Id",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 100,
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              },
+              "preparation": {
+                "default": "",
+                "maxLength": 500,
+                "title": "Preparation",
+                "type": "string"
+              },
+              "source_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "title": "Source Ids",
+                "type": "array"
+              },
+              "verification_status": {
+                "default": "unverified",
+                "enum": [
+                  "unverified",
+                  "verified",
+                  "rejected"
+                ],
+                "title": "Verification Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "herb_id",
+              "name"
+            ],
+            "title": "Herb",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "formulas": {
+            "items": {
+              "$ref": "#/$defs/FormulaRow"
+            },
+            "title": "Formulas",
+            "type": "array"
+          },
+          "matched_terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Terms",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "symptom_fallback": {
+            "title": "Symptom Fallback",
+            "type": "boolean"
+          },
+          "warning": {
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "matched_terms",
+          "symptom_fallback",
+          "status",
+          "warning",
+          "formulas"
+        ],
+        "title": "FormulaOutput",
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    },
+    "verify_review_candidate": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "candidate_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidate_id",
+          "candidate_sha256"
+        ],
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_changed_by_normalization": {
+            "type": "boolean"
+          },
+          "checks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "rule_review": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "checks",
+          "rule_review",
+          "candidate_changed_by_normalization"
+        ],
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    },
+    "verify_review_citations": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "claim_ids": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "claim_ids"
+        ],
+        "type": "object"
+      },
+      "max_retries": 3,
+      "output_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "type": "object"
+      },
+      "read_only": true,
+      "version": "1"
+    }
+  }
+}

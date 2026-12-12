@@ -9,12 +9,14 @@ from .stage_acceptance import STAGES, STATUSES, REASONS
 
 
 NODES = STAGES | {"prepare", "document_parse", "profile_load", "subject_resolve", "episode_resolve",
+    "query_understanding",
     "workflow_start", "orchestrator", "orchestrator_start", "execute_stage", "auxiliary",
     "pre_safety", "inquiry", "main_route", "rag_decision", "search", "evaluate_retrieval", "rewrite_query",
     "evidence_ready", "revise_formula", "synthesis", "context_budget", "episode_write", "knowledge_search", "knowledge_answer"}
 TOOLS = {"get_patient_profile", "search_classics", "search_formulas", "lookup_herb", "get_dosage_evidence",
          "check_herb_compatibility", "check_user_risks", "read_review_evidence", "read_review_artifact", "verify_review_candidate", "verify_review_citations"}
 TYPES = {"candidate.started", "candidate.delta", "candidate.completed", "review.started", "review.approved",
+         "tool.attempt", "tool.retry", "run.recovering",
          "orchestrator.decision", "workflow.stage_changed", "task.started", "task.completed", "artifact.invalidated",
          "verification.started", "verification.completed", "acceptance.decided", "repair.started",
          "review.rejected", "stage", "phase", "agent.action", "agent.observation", "agent.completed",
@@ -109,7 +111,12 @@ def replay(row: dict, events: list[dict], *, after_sequence=0, limit=1000) -> di
         elif kind in {"agent.action", "agent.observation"}:
             observation = payload.get("observation", payload)
             item.update(tool=enum(observation.get("tool"), TOOLS),
-                        status=enum(observation.get("status"), {"success", "failed"}))
+                        status=enum(observation.get("status"), {"success", "failed"}),
+                        outcome=enum(observation.get("outcome"), {"success", "no_match", "dependency_unavailable", "failed", "retry_exhausted", "in_progress"}),
+                        retry_count=number(observation.get("retry_count")))
+        elif kind in {"tool.attempt", "tool.retry"}:
+            item.update(tool=enum(payload.get("tool"), TOOLS), retry_count=number(payload.get("retry_count")),
+                        status=enum(payload.get("status"), {"running", "retrying"}))
         elif kind in {"run.failed", "run.cancelled", "answer.final"}:
             item["stop_reason"] = stop_summary(payload.get("stop_reason", trace.get("stop_reason")))
         elif kind == "workflow.stage_changed":

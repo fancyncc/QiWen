@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { streamChat } from "@/lib/stream";
 import { resumeChatRun } from "@/lib/resume-run";
 import { api } from "@/lib/api";
@@ -48,6 +49,7 @@ export function useChat(threadId: string, initialMessages: MessageItem[] = [], m
   /** 轮次序号：每次 send 递增。用于丢弃迟到的上一轮 resync（防止覆盖新一轮的乐观消息）。 */
   const turnSeqRef = useRef(0);
   const qc = useQueryClient();
+  const router = useRouter();
   const cancelActive = useCallback((reason = "view_changed") => {
     ++turnSeqRef.current;
     abortRef.current?.abort(reason);
@@ -143,6 +145,9 @@ export function useChat(threadId: string, initialMessages: MessageItem[] = [], m
           { message: text, thread_id: currentThreadId || undefined, files, mode },
           {
             signal: controller.signal,
+            onThread: (tid) => {
+              if (isCurrent() && !threadId) router.replace(`/chat/${encodeURIComponent(tid)}`, { scroll: false });
+            },
             onRun: (runId) => {
               setMessages((items) => !isCurrent() ? items : items.map((item, index) =>
                 index === items.length - 1 && item.role === "assistant" ? { ...item, runId } : item));
@@ -189,6 +194,7 @@ export function useChat(threadId: string, initialMessages: MessageItem[] = [], m
               } else if (ev.type === "done") {
                 const tid = ev.thread_id || currentThreadId;
                 if (ev.thread_id) setCurrentThreadId(ev.thread_id);
+                if (tid && !threadId) router.replace(`/chat/${encodeURIComponent(tid)}`, { scroll: false });
                 // 将会诊笔记与用时附加到对应的助手消息（per-message 持久化）
                 const incomingNotes: ConsultationNote[] | undefined = ev.notes;
                 const elapsedMs = ev.elapsed_ms;
@@ -281,7 +287,7 @@ export function useChat(threadId: string, initialMessages: MessageItem[] = [], m
         }
       }
     },
-    [currentThreadId, qc, mode]
+    [currentThreadId, threadId, qc, mode, router]
   );
 
   const stop = useCallback(() => {

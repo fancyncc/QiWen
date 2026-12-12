@@ -194,7 +194,7 @@ export function MessageBubble({
           </div>
         )}
         <RunEvidence runId={message.runId} streaming={isStreaming} />
-        <WorkflowVerification flow={message.flow} progress={message.workflowProgress} streaming={isStreaming} />
+        <WorkflowVerification flow={message.flow} progress={message.workflowProgress} streaming={isStreaming} notes={message.notes?.map(presentNote)} />
         {!sequential && <ConsultationTrace
           stages={message.stages}
           notes={message.notes?.map(presentNote)}

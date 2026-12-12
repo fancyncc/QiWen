@@ -95,6 +95,10 @@ export interface PrescriptionReference {
 }
 
 export interface UserProfile {
+  family_history?: string;
+  current_profile_version_id?: string;
+  profile_version_no?: number;
+  constitution_analysis?: { label: string; assessment_status: string; uncertainties?: string[] }[];
   patient_id: string;
   constitution: string;
   allergies: string;
@@ -145,6 +149,7 @@ export interface SuggestionDecision {
 }
 
 export interface ProfileUpdate {
+  family_history?: string;
   constitution?: string;
   allergies?: string;
   history?: string;

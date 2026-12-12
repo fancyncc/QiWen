@@ -5,6 +5,8 @@ import type { ChatStreamEvent, MessageItem } from "@/lib/types";
 
 // 捕获 onEvent 注入器，供用例逐个回放事件
 let emit: ((ev: ChatStreamEvent) => void) | null = null;
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 vi.mock("@/lib/stream", () => ({
   streamChat: vi.fn(
@@ -46,6 +48,15 @@ function pendingStream() {
 }
 
 describe("useChat request isolation", () => {
+  it("服务创建聊天后立刻保存URL，刷新可以恢复同一运行", async () => {
+    const stream = pendingStream();
+    const { result } = renderHook(() => useChat(""));
+    await act(async () => { void result.current.send("合成问题"); });
+    act(() => stream.options.onThread?.("new-thread"));
+    expect(router.replace).toHaveBeenCalledWith("/chat/new-thread", { scroll: false });
+    act(() => result.current.stop());
+    await act(async () => stream.finish());
+  });
   it("返回会话恢复原运行，切换页面仅断开观察，停止按钮明确取消", async () => {
     vi.mocked(api.getActiveRun).mockResolvedValueOnce({ run_id: "running", thread_id: "one", status: "running" });
     vi.mocked(api.getMessages).mockResolvedValueOnce([{ role: "user", content: "原问题" }]);

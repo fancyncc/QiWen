@@ -106,7 +106,8 @@ def test_unspecified_identity_confirmation_and_long_term_read_without_retrieval(
         h = auth(token)
         first = chat(client, h, "对甘草过敏")
         tid = first["thread_id"]
-        assert not suggestions(client, h, tid)["items"]
+        assert suggestions(client, h, tid)["items"]
+        assert first["trace"]["safety"]["subject"] == "self"
         chat(client, h, "是我本人", tid)
         proposal = suggestions(client, h, tid)
         assert proposal["items"][0]["fact"]["subject"] == "self"
@@ -186,11 +187,11 @@ def test_known_nonherbal_allergy_continues_inquiry_and_analysis_without_personal
         client.patch(f"/api/profiles/{uid}", headers=h, json={"allergies": "青霉素"})
         tid = client.post("/api/threads", headers=h, json={"mode": mode}).json()["id"]
         first = chat(client, h, "肚子胀、怕冷、大便稀", tid)
-        assert first["trace"]["safety"]["pending"]["key"] == "subject"
-        second = chat(client, h, "本人", tid)
-        assert second["intent_type"] == "consult"
+        assert first["trace"]["safety"]["subject"] == "self"
+        second = first
+        assert second["intent_type"] in {"consult", "diagnose"}
         assert second["trace"]["preflight"]["analysis_allowed"]
-        assert "持续" in second["response"]
+        assert "这次是你本人" not in second["response"]
         assert "未进入方剂和本草候选分析" not in second["response"]
         third = chat(client, h, "三天，饭后加重，没有腹痛", tid)
         assert third["intent_type"] == "diagnose"
@@ -210,8 +211,10 @@ def test_known_nonherbal_allergy_continues_inquiry_and_analysis_without_personal
             assert [n["expert"] for n in third["notes"]] == ["辨证", "方剂", "本草"]
             assert "桂枝汤" in third["notes"][1]["content"]
             assert "青霉素" in third["notes"][2]["warning"]
-            assert set(third["trace"]["agents"]["artifacts"]) == {"bianzheng", "formula", "herb"}
-            assert all(herb["dosage"]["min"] is None for herb in third["trace"]["agents"]["artifacts"]["formula"]["plan"]["herbs"])
+            artifacts = json.loads(one("SELECT telemetry FROM chat_runs WHERE id=?", (third["run_id"],))["telemetry"])["agents"]["artifacts"]
+            assert set(artifacts) == {"bianzheng", "formula", "herb"}
+            assert all(herb["dosage"]["min"] is None for herb in artifacts["formula"]["plan"]["herbs"])
+            assert "agents" not in third["trace"]
         saved = client.get(f"/api/threads/{tid}/messages", headers=h).json()[-1]
         assert saved["content"] == third["response"] and saved["notes"] == third["notes"]
 
@@ -343,7 +346,7 @@ def test_unavailable_preflight_preserves_complaint_and_can_retry(monkeypatch):
         h = auth(token)
         tid = client.post("/api/threads", headers=h, json={"mode": "multi"}).json()["id"]
         first = chat(client, h, "肚子胀、怕冷、大便稀", tid)
-        assert first["trace"]["safety"]["pending"]["key"] == "subject"
+        assert first["trace"]["safety"]["subject"] == "self"
         monkeypatch.setattr(workflow, "assess", unavailable)
         failed = chat(client, h, "本人", tid)
         assert "安全预审暂时未能完成" in failed["response"]
@@ -354,7 +357,8 @@ def test_unavailable_preflight_preserves_complaint_and_can_retry(monkeypatch):
         assert resumed["trace"]["preflight"]["decision"] == "allow"
         assert set(resumed["symptoms"]) >= {"腹胀", "怕冷", "大便稀"}
         assert [note["expert"] for note in resumed["notes"]] == ["辨证", "方剂", "本草"]
-        assert set(resumed["trace"]["agents"]["artifacts"]) == {"bianzheng", "formula", "herb"}
+        assert set(json.loads(one("SELECT telemetry FROM chat_runs WHERE id=?", (resumed["run_id"],))["telemetry"])["agents"]["artifacts"]) == {"bianzheng", "formula", "herb"}
+        assert "agents" not in resumed["trace"]
 
 
 def test_migration_is_repeatable():
@@ -431,7 +435,8 @@ def test_portrait_change_during_generation_prevents_commit(monkeypatch):
         result = future.result(timeout=12)
         assert result.status_code == 503, result.text
         assert one("SELECT status FROM chat_runs WHERE thread_id=?", (tid,))["status"] == "failed"
-        assert one("SELECT * FROM thread_safety_state WHERE thread_id=?", (tid,)) is None
+        assert one("SELECT * FROM thread_safety_state WHERE thread_id=?", (tid,))
+        assert not one("SELECT 1 FROM conversation_summary_tasks WHERE thread_id=?", (tid,))
         assert one("SELECT * FROM profile_suggestions WHERE thread_id=?", (tid,)) is None
         assert not any(row["intent_type"] == "diagnose" for row in all_rows("SELECT intent_type FROM messages WHERE thread_id=?", (tid,)))
 

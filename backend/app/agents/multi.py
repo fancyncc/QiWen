@@ -13,13 +13,15 @@ from .. import model
 from ..db import one
 from ..context import clinical_context
 from ..symptoms import duration_text
-from ..clinical_output import ASSESSMENT_STYLE, FORMULA_STYLE, ClinicalAssessmentFields, assessment_text
+from ..clinical_output import ASSESSMENT_STYLE, FORMULA_STYLE, ClinicalAssessmentFields, KnowledgeAnswer, assessment_text
 from ..prescription import CandidatePlan, migrate_plan, names
 from ..consultation_followup import (InformationGap, FOLLOWUP_RULE, TREATMENT_RULE, needs_patient_answer,
                                     question_text, followup_response, pending_inquiry)
 
 
 class BianzhengArtifact(ClinicalAssessmentFields):
+    knowledge_answers: list[KnowledgeAnswer] = Field(default_factory=list, max_length=12)
+    historical_fact_ids: list[str] = Field(default_factory=list, max_length=64)
     model_config = ConfigDict(extra="forbid", strict=True)
     status: Literal["completed", "need_user_input"]
     conclusion: str = Field(max_length=3000)
@@ -28,8 +30,6 @@ class BianzhengArtifact(ClinicalAssessmentFields):
     question: str = Field(default="", max_length=500)
     information_gap: InformationGap
     followup_reason: str = Field(default="", max_length=500)
-    syndrome: str = Field(default="", max_length=200)
-    confidence: float | None = Field(default=None, ge=0, le=1)
     summary: str = Field(default="", max_length=1000)
 
 
@@ -154,6 +154,8 @@ def _classics_from_run(run: AgentRun) -> tuple[list[dict], dict]:
 async def bianzheng_agent(state: dict) -> dict:
     query = _query(state)
     final = _mock_diagnosis(state)
+    final["knowledge_answers"] = [{**item, "answer": "当前为Mock工程演示，本轮未生成真实模型的知识解释；该问题已记录，尚缺可核验的回答。",
+                                  "status": "insufficient_evidence", "evidence_ids": []} for item in state.get("knowledge_query_items", [])]
     skip_classics = any(term in state.get("message", "") for term in ("不用查古籍", "不需要查文献", "无需检索"))
 
     def planner(step: int, observations: list[dict]) -> dict:
@@ -164,6 +166,8 @@ async def bianzheng_agent(state: dict) -> dict:
         completed = {**final, "evidence_ids": [item["id"] for observation in observations
                                                 if observation.get("tool") == "search_classics"
                                                 for item in observation.get("result", {}).get("documents", [])]}
+        if completed.get("status") == "completed" and any(item["status"] != "supported" for item in completed.get("knowledge_answers", [])):
+            completed["information_gap"] = "evidence"
         return {"final": completed}
 
     task = json.dumps({
@@ -176,7 +180,10 @@ async def bianzheng_agent(state: dict) -> dict:
         "patient_context": clinical_context(state),
         "followup_rule": FOLLOWUP_RULE,
         "completion_rule": ASSESSMENT_STYLE + "结合共享追问预算，仅询问影响区分且尚未回答的具体项目。",
-        "display_summary": "syndrome 填写初步证候方向，无法判断则明确待辨；summary 用约200字概括用户可核对的主要症状依据与不确定性，不输出内部思维链或工具日志。confidence 仅为对该初步判断的模型自评，范围0到1，不代表经过校准的诊断准确率；无法合理评估时填null，不得固定给高置信度。",
+        "display_summary": "syndrome_assessments仅列平行候选及各自依据，不设置主要方向，不通过排序指定首选。summary概括实际依据与不确定性，不输出内部思维链。",
+        "knowledge_subqueries": state.get("knowledge_subqueries", []),
+        "knowledge_query_items": state.get("knowledge_query_items", []),
+        "knowledge_answer_rule": "逐项用knowledge_answers回答并绑定query_id与实际证据；依据不足明确标记，不丢弃知识问题，不把它当症状。",
     }, ensure_ascii=False)
     run = await run_agent_graph(name="辨证 Agent", role="bianzheng", task=task, state=state,
                                 tools=[PROFILE_TOOL, *([] if skip_classics else [CLASSICS_TOOL]), *attachment_tools(state)],

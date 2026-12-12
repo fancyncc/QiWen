@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import model, workflow, safety_store
 from app.main import app
+from app.db import one
 from app.requirements import is_requirements_query
 from test_api import register, auth
 from test_model import configure
@@ -71,7 +72,8 @@ def test_requirements_query_survives_outage_without_new_model_call_and_preserves
             lookup = client.post("/api/chat", headers=h, json={"thread_id": tid, "message": "还需要补充什么内容才可以生成处方和辨证结果"}).json()
             assert lookup["intent_type"] == "requirements" and lookup["flow"]["status"] == "answered"
             assert all(step["status"] == "not_run" for step in lookup["flow"]["steps"])
-            assert not lookup["trace"]["model_calls"] and not lookup["verification"]["main_chain_completed"]
+            assert "model_calls" not in lookup["trace"] and not lookup["verification"]["main_chain_completed"]
+            assert not json.loads(one("SELECT telemetry FROM chat_runs WHERE id=?", (lookup["run_id"],))["telemetry"]).get("model_calls")
             assert lookup["message"]["prescription"] is None
             assert "腹胀" in lookup["response"] and "青霉素" in lookup["response"]
             assert "模型服务不可用" in lookup["response"]

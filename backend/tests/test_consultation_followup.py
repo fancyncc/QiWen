@@ -176,7 +176,7 @@ def test_herb_evidence_gap_stays_restricted_instead_of_asking_or_retrying_prescr
     assert workflow.safety_route({**result, "safety_errors": ["依据不足"]}) == "finish"
 
 
-@pytest.mark.parametrize("message", ["失眠三天，白天疲劳", "本人现在胸痛", "本人有咳嗽，没有咳嗽"])
+@pytest.mark.parametrize("message", ["不是本人，未说明是谁，咳嗽三天", "本人现在胸痛", "本人有咳嗽，没有咳嗽"])
 def test_missing_scope_urgent_and_conflicting_symptoms_still_stop_before_agents(monkeypatch, message):
     async def forbidden(**kwargs):
         raise AssertionError("前置资料未确认不得进入专家分析")

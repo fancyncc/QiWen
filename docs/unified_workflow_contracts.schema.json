@@ -483,6 +483,108 @@
           "title": "Conclusion",
           "type": "string"
         },
+        "constitution_assessments": {
+          "items": {
+            "$ref": "#/$defs/ConstitutionAssessment"
+          },
+          "maxItems": 9,
+          "title": "Constitution Assessments",
+          "type": "array"
+        },
+        "differentials": {
+          "items": {
+            "$ref": "#/$defs/DifferentialItem"
+          },
+          "maxItems": 3,
+          "title": "Differentials",
+          "type": "array"
+        },
+        "historical_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Historical Fact Ids",
+          "type": "array"
+        },
+        "knowledge_answers": {
+          "items": {
+            "$ref": "#/$defs/KnowledgeAnswer"
+          },
+          "maxItems": 12,
+          "title": "Knowledge Answers",
+          "type": "array"
+        },
+        "opposing_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Opposing Fact Ids",
+          "type": "array"
+        },
+        "summary": {
+          "maxLength": 1000,
+          "title": "Summary",
+          "type": "string"
+        },
+        "supporting_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Supporting Fact Ids",
+          "type": "array"
+        },
+        "syndrome_assessments": {
+          "items": {
+            "$ref": "#/$defs/SyndromeAssessment"
+          },
+          "maxItems": 6,
+          "title": "Syndrome Assessments",
+          "type": "array"
+        },
+        "treatment_principle": {
+          "maxLength": 300,
+          "title": "Treatment Principle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conclusion",
+        "summary",
+        "supporting_fact_ids",
+        "opposing_fact_ids",
+        "clinical_basis",
+        "differentials",
+        "treatment_principle"
+      ],
+      "title": "BianzhengPayload",
+      "type": "object"
+    },
+    "BianzhengPayloadV1": {
+      "additionalProperties": false,
+      "description": "Read-only historical payload; never selected for new model output.",
+      "properties": {
+        "clinical_basis": {
+          "items": {
+            "$ref": "#/$defs/ClinicalBasisItemV1"
+          },
+          "maxItems": 6,
+          "title": "Clinical Basis",
+          "type": "array"
+        },
+        "conclusion": {
+          "maxLength": 3000,
+          "title": "Conclusion",
+          "type": "string"
+        },
         "confidence": {
           "anyOf": [
             {
@@ -551,7 +653,7 @@
         "treatment_principle",
         "confidence"
       ],
-      "title": "BianzhengPayload",
+      "title": "BianzhengPayloadV1",
       "type": "object"
     },
     "CandidateEnvelope": {
@@ -836,6 +938,16 @@
           "title": "Evidence Ids",
           "type": "array"
         },
+        "opposing_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Opposing Fact Ids",
+          "type": "array"
+        },
         "statement": {
           "maxLength": 1000,
           "title": "Statement",
@@ -859,6 +971,50 @@
         "evidence_ids"
       ],
       "title": "ClinicalBasisItem",
+      "type": "object"
+    },
+    "ClinicalBasisItemV1": {
+      "additionalProperties": false,
+      "properties": {
+        "basis_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Basis Id",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "statement": {
+          "maxLength": 1000,
+          "title": "Statement",
+          "type": "string"
+        },
+        "supporting_fact_ids": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Supporting Fact Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "basis_id",
+        "statement",
+        "supporting_fact_ids",
+        "evidence_ids"
+      ],
+      "title": "ClinicalBasisItemV1",
       "type": "object"
     },
     "ClinicalNote": {
@@ -1001,6 +1157,64 @@
         "status"
       ],
       "title": "CompatibilityView",
+      "type": "object"
+    },
+    "ConstitutionAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "assessment_method": {
+          "const": "conversation_analysis",
+          "default": "conversation_analysis",
+          "title": "Assessment Method",
+          "type": "string"
+        },
+        "assessment_status": {
+          "enum": [
+            "provisional",
+            "supported",
+            "insufficient"
+          ],
+          "title": "Assessment Status",
+          "type": "string"
+        },
+        "basis_fact_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Basis Fact Ids",
+          "type": "array"
+        },
+        "label": {
+          "enum": [
+            "平和质",
+            "气虚质",
+            "阳虚质",
+            "阴虚质",
+            "痰湿质",
+            "湿热质",
+            "血瘀质",
+            "气郁质",
+            "特禀质"
+          ],
+          "title": "Label",
+          "type": "string"
+        },
+        "uncertainties": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Uncertainties",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "assessment_status",
+        "basis_fact_ids"
+      ],
+      "title": "ConstitutionAssessment",
       "type": "object"
     },
     "ConsultationGoal": {
@@ -1494,6 +1708,9 @@
               "$ref": "#/$defs/BianzhengPayload"
             },
             {
+              "$ref": "#/$defs/BianzhengPayloadV1"
+            },
+            {
               "$ref": "#/$defs/FormulaPayload"
             },
             {
@@ -1529,8 +1746,11 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 1,
-          "default": 1,
+          "default": 2,
+          "enum": [
+            1,
+            2
+          ],
           "title": "Schema Version",
           "type": "integer"
         },
@@ -1623,6 +1843,7 @@
         "expected_payload_type": {
           "enum": [
             "bianzheng.v1",
+            "bianzheng.v2",
             "formula.v1",
             "herb.v1"
           ],
@@ -1816,6 +2037,33 @@
           "title": "Fact Id",
           "type": "string"
         },
+        "fact_version_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fact Version Id"
+        },
+        "logical_fact_id": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Logical Fact Id"
+        },
         "sources": {
           "items": {
             "$ref": "#/$defs/FactSource"
@@ -1844,6 +2092,19 @@
           "maxLength": 1000,
           "title": "Value Text",
           "type": "string"
+        },
+        "version_no": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version No"
         }
       },
       "required": [
@@ -2785,6 +3046,54 @@
       "title": "HerbPayload",
       "type": "object"
     },
+    "KnowledgeAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "maxLength": 2500,
+          "title": "Answer",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "query_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Query Id",
+          "type": "string"
+        },
+        "question": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Question",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "supported",
+            "insufficient_evidence",
+            "conflict"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "question",
+        "answer",
+        "status",
+        "evidence_ids"
+      ],
+      "title": "KnowledgeAnswer",
+      "type": "object"
+    },
     "LiteratureDoseRange": {
       "additionalProperties": false,
       "properties": {
@@ -3042,6 +3351,62 @@
         "created_at"
       ],
       "title": "PendingQuestion",
+      "type": "object"
+    },
+    "PortraitProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "base_profile_version_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Base Profile Version Id",
+          "type": "string"
+        },
+        "constitution_assessments": {
+          "items": {
+            "$ref": "#/$defs/ConstitutionAssessment"
+          },
+          "maxItems": 9,
+          "minItems": 1,
+          "title": "Constitution Assessments",
+          "type": "array"
+        },
+        "proposal_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Proposal Hash",
+          "type": "string"
+        },
+        "proposal_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Proposal Id",
+          "type": "string"
+        },
+        "source_fact_version_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Source Fact Version Ids",
+          "type": "array"
+        },
+        "user_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "User Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "proposal_id",
+        "user_id",
+        "base_profile_version_id",
+        "constitution_assessments",
+        "source_fact_version_ids",
+        "proposal_hash"
+      ],
+      "title": "PortraitProposal",
       "type": "object"
     },
     "PrescriptionReference": {
@@ -4126,6 +4491,29 @@
           "title": "Findings",
           "type": "array"
         },
+        "profile_proposal_decision": {
+          "default": "not_requested",
+          "enum": [
+            "not_requested",
+            "approve",
+            "reject"
+          ],
+          "title": "Profile Proposal Decision",
+          "type": "string"
+        },
+        "profile_proposal_hash": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Profile Proposal Hash"
+        },
         "question_proposals": {
           "items": {
             "$ref": "#/$defs/QuestionProposal"
@@ -4234,8 +4622,11 @@
           "$ref": "#/$defs/ConsultationGoal"
         },
         "hash_schema_version": {
-          "const": 1,
-          "default": 1,
+          "default": 2,
+          "enum": [
+            1,
+            2
+          ],
           "title": "Hash Schema Version",
           "type": "integer"
         },
@@ -4292,6 +4683,17 @@
           "title": "Precheck Results",
           "type": "array"
         },
+        "profile_update_proposal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PortraitProposal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "required_criteria": {
           "items": {
             "enum": [
@@ -4319,8 +4721,11 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 1,
-          "default": 1,
+          "default": 2,
+          "enum": [
+            1,
+            2
+          ],
           "title": "Schema Version",
           "type": "integer"
         },
@@ -4363,8 +4768,11 @@
           "type": "string"
         },
         "hash_schema_version": {
-          "const": 1,
-          "default": 1,
+          "default": 2,
+          "enum": [
+            1,
+            2
+          ],
           "title": "Hash Schema Version",
           "type": "integer"
         },
@@ -4412,8 +4820,11 @@
           "type": "string"
         },
         "schema_version": {
-          "const": 1,
-          "default": 1,
+          "default": 2,
+          "enum": [
+            1,
+            2
+          ],
           "title": "Schema Version",
           "type": "integer"
         },
@@ -4901,6 +5312,63 @@
       "title": "StageTransition",
       "type": "object"
     },
+    "SyndromeAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "assessment_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Assessment Id",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "opposing_fact_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Opposing Fact Ids",
+          "type": "array"
+        },
+        "supporting_fact_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "minItems": 1,
+          "title": "Supporting Fact Ids",
+          "type": "array"
+        },
+        "uncertainties": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Uncertainties",
+          "type": "array"
+        }
+      },
+      "required": [
+        "assessment_id",
+        "label",
+        "supporting_fact_ids"
+      ],
+      "title": "SyndromeAssessment",
+      "type": "object"
+    },
     "ToolObservation": {
       "additionalProperties": false,
       "properties": {
@@ -5333,6 +5801,9 @@
     "BianzhengPayload": {
       "$ref": "#/$defs/BianzhengPayload"
     },
+    "BianzhengPayloadV1": {
+      "$ref": "#/$defs/BianzhengPayloadV1"
+    },
     "CandidateEnvelope": {
       "$ref": "#/$defs/CandidateEnvelope"
     },
@@ -5344,6 +5815,9 @@
     },
     "ClinicalBasisItem": {
       "$ref": "#/$defs/ClinicalBasisItem"
+    },
+    "ClinicalBasisItemV1": {
+      "$ref": "#/$defs/ClinicalBasisItemV1"
     },
     "ClinicalNote": {
       "$ref": "#/$defs/ClinicalNote"

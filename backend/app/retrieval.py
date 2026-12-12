@@ -7,6 +7,7 @@ import os
 import json
 from collections import Counter
 from pathlib import Path
+from contextvars import ContextVar
 
 import httpx
 
@@ -16,6 +17,19 @@ from data_pipeline.ingest import chunk_text
 from .corpus_seed import store_chunks
 from .retrieval_budget import timed_stage
 from .retrieval_terms import normalize_search, content_priority
+
+read_index_snapshot = ContextVar("retrieval_index_snapshot", default=None)
+
+
+def embedding_config():
+    return {"model_name": os.getenv("QIWEN_EMBEDDING_MODEL", ""),
+            "endpoint_fingerprint": hashlib.sha256(API_BASE.rstrip("/").removesuffix("/chat/completions").encode()).hexdigest(),
+            "dimensions": int(os.getenv("QIWEN_EMBEDDING_DIMENSIONS", "0")) or None}
+
+
+def active_build(db):
+    row = db.execute("SELECT b.* FROM index_builds b JOIN knowledge_active_index h ON h.build_id=b.id WHERE b.status='ready'").fetchone()
+    return row or db.execute("SELECT b.* FROM index_builds b JOIN knowledge_index_heads h ON h.build_id=b.id WHERE h.model_key=? AND b.status='ready'", (embedding_key(),)).fetchone()
 
 
 def chunks(text: str, title: str = "导入文本"):
@@ -76,7 +90,11 @@ def _bm25(query: str, rows: list[dict]) -> list[str]:
 def _embed(texts: list[str]) -> list[list[float]]:
     from .blocking import check_cancelled, remaining_timeout
     check_cancelled()
-    model = os.getenv("QIWEN_EMBEDDING_MODEL", "")
+    snapshot = read_index_snapshot.get()
+    config = snapshot["config"] if snapshot else embedding_config()
+    if config.get("endpoint_fingerprint") != embedding_config()["endpoint_fingerprint"]:
+        raise RuntimeError("The active embedding endpoint requires its original provider configuration")
+    model = config.get("model_name", "")
     if not API_BASE or not API_KEY or not model:
         raise RuntimeError("向量模型配置不完整")
     base = API_BASE.rstrip("/")
@@ -86,14 +104,18 @@ def _embed(texts: list[str]) -> list[list[float]]:
         base += "/embeddings"
     response = httpx.post(
         base, headers={"Authorization": f"Bearer {API_KEY}"},
-        json={"model": model, "input": texts}, timeout=remaining_timeout(30),
+        json={"model": model, "input": texts, **({"dimensions": config["dimensions"]} if config.get("dimensions") else {})}, timeout=remaining_timeout(30),
     )
     check_cancelled()
     response.raise_for_status()
     data = response.json()["data"]
     if sorted(item["index"] for item in data) != list(range(len(texts))):
         raise ValueError("Embedding response indices do not match inputs")
-    return validate_vectors([item["embedding"] for item in sorted(data, key=lambda item: item["index"])], len(texts))
+    vectors = validate_vectors([item["embedding"] for item in sorted(data, key=lambda item: item["index"])], len(texts))
+    expected_dimensions = config.get("vector_dimensions") or config.get("dimensions")
+    if vectors and expected_dimensions and len(vectors[0]) != expected_dimensions:
+        raise ValueError("Embedding dimensions do not match the pinned index configuration")
+    return vectors
 
 
 def validate_vectors(vectors, count):
@@ -113,7 +135,8 @@ def validate_vectors(vectors, count):
 
 
 def embedding_key():
-    return hashlib.sha256((API_BASE.rstrip("/").removesuffix("/chat/completions") + "|" + os.getenv("QIWEN_EMBEDDING_MODEL", "") + "|cosine-v1").encode()).hexdigest()[:16]
+    return hashlib.sha256((API_BASE.rstrip("/").removesuffix("/chat/completions") + "|" + os.getenv("QIWEN_EMBEDDING_MODEL", "") + "|cosine-v1" +
+                          ("|dimensions=" + os.getenv("QIWEN_EMBEDDING_DIMENSIONS", "") if os.getenv("QIWEN_EMBEDDING_DIMENSIONS", "") else "")).encode()).hexdigest()[:16]
 
 
 def embedding_configured():
@@ -127,6 +150,9 @@ def named_collection(name):
 
 
 def _collection():
+    snapshot = read_index_snapshot.get()
+    if snapshot:
+        return named_collection(snapshot["collection_name"])
     # Separate embedding models/providers and distance definitions. Old indexes
     # remain recoverable but cannot be silently queried with another model.
     key = embedding_key()
@@ -172,6 +198,18 @@ def index_vectors(rows: list[dict], *, batch_size: int = 32, progress=None, coll
 
 
 def retrieve_candidates(plan: dict, recall_k=30, candidate_limit=30) -> tuple[list[dict], dict]:
+    with connection() as db:
+        has_catalog = db.execute("SELECT 1 FROM sqlite_master WHERE name='knowledge_active_index'").fetchone()
+        build = active_build(db) if has_catalog else None
+    snapshot = {"collection_name": build["collection_name"], "build_id": build["id"], "config": json.loads(build["embedding_config_json"])} if build and build["embedding_config_json"] != '{}' else None
+    token = read_index_snapshot.set(snapshot)
+    try:
+        return _retrieve_candidates(plan, recall_k, candidate_limit)
+    finally:
+        read_index_snapshot.reset(token)
+
+
+def _retrieve_candidates(plan: dict, recall_k=30, candidate_limit=30) -> tuple[list[dict], dict]:
     """Retrieve independently, retain channel ranks, fuse IDs before reranking."""
     from .blocking import check_cancelled
     check_cancelled()
@@ -224,7 +262,7 @@ def retrieve_candidates(plan: dict, recall_k=30, candidate_limit=30) -> tuple[li
     vector_status, warning = "disabled", ""
     if concepts:
         vector_status = "not_applicable_concept_source"
-    if RAG_MODE == "hybrid" and rows and not concepts:
+    if RAG_MODE == "hybrid" and plan.get("retriever_strategy") != "bm25" and rows and not concepts:
         try:
             with timed_stage("index_open"):
                 collection = _collection()

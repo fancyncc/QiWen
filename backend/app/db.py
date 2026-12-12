@@ -245,6 +245,14 @@ def init_db() -> None:
         seed_bundled_corpus(db)
         from .consultation.store import init_schema as init_consultation_schema
         init_consultation_schema(db)
+        from .conversation_store import init_schema as init_conversation_schema
+        init_conversation_schema(db)
+        from .conversation_summary import init_schema as init_summary_schema
+        init_summary_schema(db)
+        from .profile_versions import init_schema as init_profile_versions
+        init_profile_versions(db)
+        from .query_execution import init_schema as init_query_execution
+        init_query_execution(db)
         backfill_catalog(db)
         # Legacy memory tables are preserved for explicit deletion only; no index backfill.
 

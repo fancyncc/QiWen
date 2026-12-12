@@ -101,7 +101,7 @@ def test_agent_graph_recovers_from_tool_failure_on_final_round(monkeypatch, faul
 
     run = asyncio.run(run_agent_graph(
         name="测试", role="bianzheng", task="故障恢复", state={},
-        tools=[ToolSpec("add", "加一", AddArgs, handler, timeout=0.01)],
+        tools=[ToolSpec("add", "加一", AddArgs, handler, timeout=0.2)],
         output_schema=Result, mock_planner=planner, max_steps=2,
     ))
     assert run.trace[-1]["step"] == 2
@@ -335,7 +335,7 @@ def test_agent_graph_model_receives_all_tool_results_and_emits_events(monkeypatc
         model.invocation.reset(token)
     assert run.output["total"] == 7
     assert len(decisions) == 2
-    assert events == ["agent.action", "agent.observation", "agent.action", "agent.observation", "agent.completed"]
+    assert events == ["agent.action", "tool.attempt", "agent.observation", "agent.action", "tool.attempt", "agent.observation", "agent.completed"]
 
 
 def test_agent_graph_cancellation_stops_remaining_tools(monkeypatch):

@@ -35,7 +35,8 @@ def test_candidate_rejection_replacement_and_final_history():
         final = events[-1]
         assert final["type"] == "answer.final"
         assert final["candidate_id"] == started[0]["candidate_id"]
-        assert final["payload"]["verification"]["main_chain_completed"] is False
+        assert final["payload"]["verification"]["main_chain_completed"] is True
+        assert final["payload"]["message"]["prescription"] is None
         versions = client.get(f'/api/runs/{final["run_id"]}/candidates', headers=headers).json()
         answers = [row for row in versions if row["kind"] == "answer"]
         plans = [row for row in versions if row["kind"] == "plan"]
@@ -85,7 +86,9 @@ def test_real_sse_deltas_precede_completion_and_cancel_blocks_late_events(monkey
         assert entered.wait(5)
         before = client.get(f"/api/runs/{run_id}/events", headers=headers).json()
         delta = next(event for event in before if event["type"] == "candidate.delta")
-        assert delta["payload"]["text"] == "first-live-chunk"
+        assert delta["payload"]["text"] == ""
+        internal = one("SELECT payload FROM run_events WHERE run_id=? AND type='candidate.delta'", (run_id,))
+        assert json.loads(internal["payload"])["text"] == "first-live-chunk"
         assert not any(event["type"] in {"candidate.completed", "review.started", "answer.final"} for event in before)
         client.post(f"/api/runs/{run_id}/cancel", headers=headers).raise_for_status()
         assert future.result(timeout=5).json()["type"] == "run.cancelled"

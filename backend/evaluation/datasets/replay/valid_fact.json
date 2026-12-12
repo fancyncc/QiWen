@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "data_policy": "isolated_synthetic_only",
   "stage": "bianzheng",
   "protocol": "native",
@@ -33,7 +33,7 @@
   "model_steps": [
     {
       "message": {
-        "content": "{\"status\":\"completed\",\"information_gap\":\"none\",\"conclusion\":\"合成病例的初步方向来自本轮肯定事实，鉴别条件单独保留。\",\"clinical_basis\":[\"仅依据合成肯定事实解释。\"],\"supporting_fact_ids\":[\"synthetic-fact\"]}"
+        "content": "{\"status\":\"completed\",\"information_gap\":\"none\",\"conclusion\":\"合成病例的初步方向来自本轮肯定事实，鉴别条件单独保留。\",\"clinical_basis\":[{\"statement\":\"仅依据合成肯定事实解释。\",\"supporting_fact_ids\":[\"synthetic-fact\"],\"opposing_fact_ids\":[],\"evidence_ids\":[]}],\"supporting_fact_ids\":[\"synthetic-fact\"]}"
       }
     }
   ],

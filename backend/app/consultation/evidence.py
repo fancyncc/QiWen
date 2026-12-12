@@ -20,7 +20,7 @@ def scope_snapshot(state):
     inputs = one("SELECT source_files FROM chat_runs WHERE id=? AND user_id=?", (state["run_id"], state["user_id"]))
     uploads = []
     for upload_id in json.loads(inputs["source_files"] or "[]") if inputs else []:
-        row = one("SELECT id,extracted_text FROM uploads WHERE id=? AND user_id=?", (upload_id, state["user_id"]))
+        row = one("SELECT id,extracted_text FROM uploads WHERE id=? AND user_id=? AND thread_id=?", (upload_id, state["user_id"], state["thread_id"]))
         if row is None:
             raise ValueError("Selected attachment is no longer available")
         uploads.append({"id": row["id"], "sha256": digest(row["extracted_text"])})
@@ -37,13 +37,14 @@ def scope_snapshot(state):
 
 
 def fact_records(state):
-    if state.get("identity_mode") != "clinical":
+    if state.get("identity_mode") != "clinical" and not state.get("thread_history_records"):
         return []
     safe = state.get("safety_state", {})
     records = {}
-    raw_facts = [*state.get("symptom_facts", []), *applicable_facts(safe)]
+    from ..fact_catalog import catalog
+    raw_facts = list(catalog(state).values())
     for item in raw_facts:
-        if item.get("subject") != safe.get("subject") or item.get("superseded_by") or item.get("archived_episode"):
+        if (item.get("subject") != safe.get("subject") and "history" not in item.get("allowed_usages", [])) or item.get("superseded_by") or item.get("archived_episode"):
             continue
         src = item.get("source", {})
         if src.get("kind") == "summary" or src.get("thread_id") not in {None, "", state["thread_id"]}:
@@ -58,7 +59,7 @@ def fact_records(state):
             sources = []
             quote = src.get("quote", "")
             for upload_id in src.get("upload_ids", []):
-                upload = one("SELECT original_name,extracted_text FROM uploads WHERE id=? AND user_id=?", (upload_id, state["user_id"]))
+                upload = one("SELECT original_name,extracted_text FROM uploads WHERE id=? AND user_id=? AND thread_id=?", (upload_id, state["user_id"], state["thread_id"]))
                 text = upload["extracted_text"] if upload else ""
                 local_quote = quote
                 prefix = upload["original_name"] + ": " if upload else ""
@@ -70,7 +71,7 @@ def fact_records(state):
                         quote=local_quote, start_char=start, end_char=start + len(local_quote), collected_at=source.collected_at))
             if not sources:
                 raise model.InvalidModelOutput("Attachment fact lacks a verifiable upload quote")
-        records[fact_id] = FactRecord(fact_id=fact_id, category=item.get("category", "symptom"),
+        records[fact_id] = FactRecord(fact_id=fact_id, fact_version_id=item.get("fact_version_id"), logical_fact_id=item.get("fact_id"), version_no=item.get("version_no"), category=item.get("category", "symptom"),
             entity=item.get("entity") or item.get("symptom", ""), subject=item["subject"],
             assertion=item.get("assertion", "uncertain"), temporal_scope=item.get("temporal_scope") or item.get("time_scope", "unknown"),
             confirmation="user_confirmed" if kind == "confirmed_profile" else "pending" if item.get("confirmation") == "unconfirmed" else "explicit",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useChat } from "@/hooks/useChat";
 import { MessageBubble } from "./MessageBubble";
 import { ProfileSuggestions } from "./ProfileSuggestions";
@@ -63,6 +63,16 @@ export function ChatWindow({ threadId }: { threadId: string }) {
   const [uploading, setUploading] = useState(false);
   const messagesRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadEpoch = useRef(0);
+  const [composerThread, setComposerThread] = useState(threadId);
+  if (composerThread !== threadId) {
+    setComposerThread(threadId);
+    setInput(""); setFiles([]); setUploading(false);
+  }
+  useLayoutEffect(() => {
+    uploadEpoch.current += 1;
+    return () => { uploadEpoch.current += 1; };
+  }, [threadId]);
 
   // 新消息时自动滚到底部
   useEffect(() => {
@@ -73,15 +83,17 @@ export function ChatWindow({ threadId }: { threadId: string }) {
   }, [messages]);
 
   async function handleUpload(file: File) {
+    const epoch = uploadEpoch.current;
     setUploading(true);
     try {
-      const res = await api.upload(file);
+      const res = await api.upload(file, currentThreadId || undefined);
+      if (epoch !== uploadEpoch.current) return;
       setFiles((f) => [...f, res]);
       toast.success(`已上传：${res.filename}`);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "上传失败");
+      if (epoch === uploadEpoch.current) toast.error(e instanceof ApiError ? e.message : "上传失败");
     } finally {
-      setUploading(false);
+      if (epoch === uploadEpoch.current) setUploading(false);
     }
   }
 

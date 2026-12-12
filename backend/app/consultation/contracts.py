@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..prescription import CandidatePlan, Dosage
+from ..clinical_output import SyndromeAssessment, ConstitutionAssessment, PortraitProposal, KnowledgeAnswer
 
 ARCHITECTURE = "workflow_sequential_agents_v2"
 POLICY = "sequential_review_v1"
@@ -187,7 +188,7 @@ class ExpertTask(Contract):
     input_artifact_refs: list[ArtifactRef] = Field(max_length=20)
     evidence_ids: list[SourceID] = Field(max_length=60)
     issue_ids: list[ID] = Field(max_length=30)
-    expected_payload_type: Literal["bianzheng.v1", "formula.v1", "herb.v1"]
+    expected_payload_type: Literal["bianzheng.v1", "bianzheng.v2", "formula.v1", "herb.v1"]
     tool_allowlist: list[Annotated[str, Field(max_length=80)]] = Field(max_length=12)
     max_model_steps: int = Field(ge=1, le=12)
     status: Literal["queued", "running", "completed", "failed", "cancelled", "invalidated"]
@@ -197,7 +198,8 @@ class ExpertTask(Contract):
 
     @model_validator(mode="after")
     def role_binding(self):
-        if ORDER[self.stage_index - 1] != self.expert or self.expected_payload_type != self.expert + ".v1":
+        allowed = {self.expert + ".v1"} | ({"bianzheng.v2"} if self.expert == "bianzheng" else set())
+        if ORDER[self.stage_index - 1] != self.expert or self.expected_payload_type not in allowed:
             raise ValueError("Task stage and payload do not match")
         return self
 
@@ -214,6 +216,9 @@ class FactSource(Contract):
 
 class FactRecord(Contract):
     fact_id: ID
+    fact_version_id: ID | None = None
+    logical_fact_id: Hash | None = None
+    version_no: int | None = Field(default=None, ge=1)
     category: str = Field(max_length=80)
     entity: str = Field(max_length=100)
     subject: str = Field(max_length=80)
@@ -253,11 +258,15 @@ class EvidenceRecord(Contract):
     verification_status: Literal["source_verified", "unverified", "invalid"]
 
 
-class ClinicalBasisItem(Contract):
+class ClinicalBasisItemV1(Contract):
     basis_id: ID
     statement: Text
     supporting_fact_ids: list[ID] = Field(max_length=10)
     evidence_ids: list[SourceID] = Field(max_length=10)
+
+
+class ClinicalBasisItem(ClinicalBasisItemV1):
+    opposing_fact_ids: list[ID] = Field(default_factory=list, max_length=40)
 
 
 class DifferentialItem(Contract):
@@ -268,8 +277,24 @@ class DifferentialItem(Contract):
     explanation: Text
 
 
-class BianzhengPayload(Contract):
+class BianzhengPayloadV1(Contract):
+    """Read-only historical payload; never selected for new model output."""
     syndrome: str = Field(max_length=200)
+    conclusion: str = Field(max_length=3000)
+    summary: Text
+    supporting_fact_ids: list[ID] = Field(max_length=40)
+    opposing_fact_ids: list[ID] = Field(max_length=40)
+    clinical_basis: list[ClinicalBasisItemV1] = Field(max_length=6)
+    differentials: list[DifferentialItem] = Field(max_length=3)
+    treatment_principle: str = Field(max_length=300)
+    confidence: float | None = Field(ge=0, le=1)
+
+
+class BianzhengPayload(Contract):
+    knowledge_answers: list[KnowledgeAnswer] = Field(default_factory=list, max_length=12)
+    historical_fact_ids: list[ID] = Field(default_factory=list, max_length=64)
+    syndrome_assessments: list[SyndromeAssessment] = Field(default_factory=list, max_length=6)
+    constitution_assessments: list[ConstitutionAssessment] = Field(default_factory=list, max_length=9)
     conclusion: str = Field(max_length=3000)
     summary: Text
     supporting_fact_ids: list[ID] = Field(max_length=40)
@@ -277,7 +302,6 @@ class BianzhengPayload(Contract):
     clinical_basis: list[ClinicalBasisItem] = Field(max_length=6)
     differentials: list[DifferentialItem] = Field(max_length=3)
     treatment_principle: str = Field(max_length=300)
-    confidence: float | None = Field(ge=0, le=1)
 
 
 class CandidateEnvelope(Contract):
@@ -347,7 +371,7 @@ class ExpertArtifact(Contract):
     run_id: ID
     task_id: ID
     expert: ExpertName
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 2
     revision: int = Field(ge=1)
     supersedes_artifact_id: ID | None
     scope_sha256: Hash
@@ -357,7 +381,7 @@ class ExpertArtifact(Contract):
     question_ids: list[ID] = Field(max_length=3)
     uncertainties: list[Annotated[str, Field(max_length=500)]] = Field(max_length=20)
     evidence_ids: list[SourceID] = Field(max_length=60)
-    payload: BianzhengPayload | FormulaPayload | HerbPayload
+    payload: BianzhengPayload | BianzhengPayloadV1 | FormulaPayload | HerbPayload
     payload_sha256: Hash
     acceptance_receipt_id: ID
     lifecycle: Literal["active", "superseded", "rejected"]
@@ -365,7 +389,7 @@ class ExpertArtifact(Contract):
 
     @model_validator(mode="after")
     def typed_payload(self):
-        expected = {"bianzheng": BianzhengPayload, "formula": FormulaPayload, "herb": HerbPayload}[self.expert]
+        expected = {"bianzheng": (BianzhengPayload, BianzhengPayloadV1), "formula": FormulaPayload, "herb": HerbPayload}[self.expert]
         if not isinstance(self.payload, expected) or digest(self.payload) != self.payload_sha256:
             raise ValueError("Artifact payload or hash does not match")
         return self
@@ -562,6 +586,8 @@ class CriterionAssessment(Contract):
 
 
 class ReviewModelOutput(Contract):
+    profile_proposal_decision: Literal["not_requested", "approve", "reject"] = "not_requested"
+    profile_proposal_hash: Hash | None = None
     verdict: Literal["pass", "revise", "needs_input", "reject"]
     summary: str = Field(max_length=1500)
     criteria: list[CriterionAssessment] = Field(min_length=1, max_length=10)
@@ -603,13 +629,14 @@ class GateCheck(Contract):
 
 
 class ReviewPackage(Contract):
+    profile_update_proposal: PortraitProposal | None = None
     package_id: ID
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 2
     run_id: ID
     original_query: str = Field(min_length=1, max_length=4000)
     architecture_version: Literal["workflow_sequential_agents_v2"] = ARCHITECTURE
     policy_version: Literal["sequential_review_v1"] = POLICY
-    hash_schema_version: Literal[1] = 1
+    hash_schema_version: Literal[1, 2] = 2
     plan_fingerprint_version: Literal["legacy_v1"] = "legacy_v1"
     goal: ConsultationGoal
     workflow_cursor: WorkflowCursor
@@ -629,6 +656,11 @@ class ReviewPackage(Contract):
 
 def package_hash(package: ReviewPackage | dict) -> str:
     data = package.model_dump() if isinstance(package, ReviewPackage) else dict(package)
+    if data.get("hash_schema_version", 1) == 1:
+        # New optional fields must not change historical v1 package hashes.
+        if data.get("profile_update_proposal") is None:
+            data.pop("profile_update_proposal", None)
+        data["facts"] = [{k: v for k, v in fact.items() if k not in {"fact_version_id", "logical_fact_id", "version_no"} or v is not None} for fact in data.get("facts", [])]
     return digest({k: v for k, v in data.items() if k not in {"package_sha256", "created_at"}})
 
 
@@ -808,11 +840,11 @@ class ReviewAttempt(Contract):
 
 
 class RunEnvelope(Contract):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 2
     architecture_version: Literal["workflow_sequential_agents_v2"] = ARCHITECTURE
     workflow_cursor: WorkflowCursor
     policy_version: Literal["sequential_review_v1"] = POLICY
-    hash_schema_version: Literal[1] = 1
+    hash_schema_version: Literal[1, 2] = 2
     plan_fingerprint_version: Literal["legacy_v1"] = "legacy_v1"
     run_id: ID
     thread_id: ID

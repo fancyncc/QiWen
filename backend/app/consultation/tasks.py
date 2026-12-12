@@ -22,6 +22,26 @@ def prepare_stage(state, stage):
         raise AgentLoopError("Stage dispatch limit reached", "step_limit")
     refs = [artifact_ref(a) for a in active_artifacts(data)]
     ticket = data.get("repair_ticket")
+    from .. import model
+    context = model.invocation.get()
+    if context and context.recovering:
+        key = digest([stage, "repair" if ticket else "initial", cursor.scope_sha256, [r.model_dump() for r in refs],
+                      ticket["issue_ids"] if ticket else [], [e["source_sha256"] for e in data["evidence"]]])
+        saved = one("SELECT * FROM consultation_tasks WHERE run_id=? AND dedup_key=?", (state["run_id"], key))
+        cursor.stage_dispatch_count = one("SELECT COUNT(*) AS n FROM workflow_decisions WHERE run_id=? AND kind='stage_dispatch'", (state["run_id"],))["n"]
+        if saved:
+            if one("SELECT 1 FROM consultation_artifacts WHERE task_id=?", (saved["task_id"],)):
+                raise RuntimeError("Stage result committed without a matching checkpoint; recovery requires verification")
+            task = ExpertTask.model_validate_json(saved["payload_json"])
+            registered = one("SELECT payload_json FROM workflow_decisions WHERE record_id=? AND run_id=? AND kind='stage_dispatch'", (task.dispatch_id, state["run_id"]))
+            if not registered or task.scope_sha256 != cursor.scope_sha256 or task.input_artifact_refs != refs:
+                raise RuntimeError("Recovery task input mismatch")
+            task = task.model_copy(update={"status": "running", "finished_at": None})
+            store.update_task(task)
+            cursor.current_dispatch_id, cursor.stage_status = task.dispatch_id, "running"
+            data.update(cursor=cursor.model_dump(), current_task=task.model_dump(), dispatch=StageInvocation.model_validate_json(registered["payload_json"]).model_dump())
+            publish_context(data)
+            return {"workflow_state": data, "stage_task": task.model_dump()}
     goal_text = {"bianzheng": "解释原始问题，形成有依据的辨证或知识分析，保留否定、未知、鉴别和治法。",
                  "formula": "依据完整辨证及治法比较真实来源方剂；不合适时明确空候选。",
                  "herb": "承接方剂产物，实际核对药材、炮制、配伍、已知风险和剂量依据；无候选明确核对范围。",
@@ -54,7 +74,7 @@ def prepare_stage(state, stage):
                 identity_mode=data["scope"]["identity_mode"], scope_sha256=cursor.scope_sha256,
                 fact_ids=[f["fact_id"] for f in data["facts"]], inquiry_question_ids=[], prior_artifact_refs=refs,
                 evidence_ids=[e["evidence_id"] for e in data["evidence"]]), input_artifact_refs=refs,
-            evidence_ids=decision.evidence_ids, issue_ids=decision.issue_ids, expected_payload_type=stage + ".v1",
+            evidence_ids=decision.evidence_ids, issue_ids=decision.issue_ids, expected_payload_type=stage + (".v2" if stage == "bianzheng" else ".v1"),
             tool_allowlist=tool_names, max_model_steps={"bianzheng": 6, "formula": 8, "herb": 12}[stage],
             status="running", created_at=now(), started_at=now(), finished_at=None)
         store.save_task(task, digest([stage, task.purpose, cursor.scope_sha256, [r.model_dump() for r in refs], task.issue_ids,

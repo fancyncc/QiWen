@@ -27,8 +27,9 @@ def test_display_notes_keep_real_confidence_and_concise_safety_warnings():
         assert final_consultation_notes(state)[0]["confidence"] is None
 
 
-def test_confidence_is_optional_and_bounded_in_model_schema():
-    assert BianzhengArtifact(status="completed", information_gap="none", conclusion="说明").confidence is None
+def test_new_model_schema_has_parallel_candidates_without_scalar_confidence():
+    assert BianzhengArtifact(status="completed", information_gap="none", conclusion="说明").syndrome_assessments == []
+    assert "confidence" not in BianzhengArtifact.model_fields
     with pytest.raises(ValidationError):
         BianzhengArtifact(status="completed", information_gap="none", conclusion="说明", confidence=95)
 

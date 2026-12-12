@@ -67,7 +67,7 @@ def test_shared_budget_is_per_answer_message_and_excludes_initial_intake():
     assert convergence_reason(state, ask("面色如何？"))
     assert not convergence_reason(state, ask("腹痛是否遇冷加重？", "patient", followup_reason="用于区分寒热并改变候选选择"))
     state["inquiry_answers"].append({**state["inquiry_answers"][1], "stage": "formula", "answer_message_id": "next"})
-    assert convergence_reason(state, ask("还有其他普通症状吗？", "patient", followup_reason="区分候选")) == "已完成两轮常规追问"
+    assert "两轮追问预算已用尽" in convergence_reason(state, ask("还有其他普通症状吗？", "patient", followup_reason="区分候选"))
 
 
 @pytest.mark.parametrize("change", ["scope", "urgent", "conflict", "safety_question"])
@@ -82,7 +82,11 @@ def test_budget_never_overrides_identity_safety_or_conflict_gates(change):
         state["symptom_pending"] = {"kind": "conflict"}
     else:
         question = "现在是否胸痛或呼吸困难？"
-    assert not convergence_reason(state, ask(question))
+    reason = convergence_reason(state, ask(question))
+    if change == "safety_question":
+        assert "预算已用尽" in reason  # Wording cannot reset the budget; safety restrictions remain in the gate.
+    else:
+        assert not reason
 
 
 @pytest.mark.parametrize("role,schema", [("bianzheng", workflow.FixedAssessment), ("formula", workflow.FixedTreatment),

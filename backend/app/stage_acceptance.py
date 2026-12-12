@@ -91,16 +91,33 @@ def evaluate_stage(stage: str, state: dict, artifact: dict, *, observations=(), 
     safe = state.get("safety_state", {})
     if stage in {"bianzheng", "formula", "herb"} and state.get("identity_mode") == "clinical" and not safe.get("subject_confirmed"):
         reject("unconfirmed_subject")
-    facts = {fact["id"]: fact for fact in state.get("symptom_facts", []) if fact.get("id")
-             and fact.get("subject") == safe.get("subject") and fact.get("time_scope") == "current"
-             and not fact.get("superseded_by") and not fact.get("archived_episode")
-             and fact.get("episode_id") in {None, "", state.get("episode_id")}
-             and fact.get("source", {}).get("kind") != "summary"
-             and fact.get("source", {}).get("thread_id") in {None, "", state.get("thread_id")}}
-    for field, code in (("supporting_fact_ids", "invalid_supporting_fact"), ("opposing_fact_ids", "invalid_opposing_fact")):
-        for ref in artifact.get(field, []):
-            if ref not in facts or field == "supporting_fact_ids" and facts[ref].get("assertion") != "present":
-                reject(code)
+    from .fact_catalog import catalog
+    facts = catalog(state)
+    for claim in [artifact, *artifact.get("syndrome_assessments", []), *artifact.get("clinical_basis", []), *artifact.get("differentials", [])]:
+        if not isinstance(claim, dict):
+            reject("invalid_supporting_fact")
+            continue
+        for field, code in (("supporting_fact_ids", "invalid_supporting_fact"), ("opposing_fact_ids", "invalid_opposing_fact")):
+            for ref in claim.get(field, []):
+                usage = "support" if field == "supporting_fact_ids" else "opposition"
+                if ref not in facts or usage not in facts[ref]["allowed_usages"]:
+                    reject(code)
+        if set(claim.get("evidence_ids", [])) - visible:
+            reject("unknown_evidence_reference")
+    for assessment in artifact.get("constitution_assessments", []):
+        if safe.get("subject") != "self" or any(ref not in facts for ref in assessment.get("basis_fact_ids", [])):
+            reject("invalid_supporting_fact")
+    for ref in artifact.get("historical_fact_ids", []):
+        if ref not in facts or "history" not in facts[ref]["allowed_usages"]:
+            reject("invalid_opposing_fact")
+    expected_queries = {item["query_id"] for item in state.get("knowledge_query_items", [])}
+    seen_queries = set()
+    for answer in artifact.get("knowledge_answers", []):
+        if answer["query_id"] not in expected_queries or answer["query_id"] in seen_queries or set(answer.get("evidence_ids", [])) - visible:
+            reject("unknown_evidence_reference")
+        seen_queries.add(answer["query_id"])
+    if stage == "bianzheng" and state.get("identity_mode") == "clinical" and expected_queries - seen_queries:
+        reject("unknown_evidence_reference")
     if stage == "bianzheng" and not artifact.get("conclusion", "").strip() and not needs_patient_answer(artifact):
         reject("empty_assessment")
     if artifact.get("information_gap") == "evidence":
@@ -153,6 +170,9 @@ def evaluate_stage(stage: str, state: dict, artifact: dict, *, observations=(), 
 def accept_stage(stage, state, artifact, *, context=None, observations=(), sources=(), visible_observations=None, visible_docs=None):
     receipt = evaluate_stage(stage, state, artifact, observations=observations, sources=sources,
                              visible_observations=visible_observations, visible_docs=visible_docs)
+    if receipt["blocking"]:
+        from .conversation_store import diagnostic
+        diagnostic(state.get("run_id"), stage, "rejected_artifact", {"artifact": artifact, "receipt": receipt})
     if context is not None:
         context.check()
         context.acceptances.append(receipt)

@@ -18,7 +18,7 @@ def attached(tmp_path, monkeypatch):
             conn.execute("INSERT INTO threads VALUES(?,?,?,?,?,?)", (uid, uid, "测试", "fixed", "now", "now"))
         for fid, uid, body in (("selected", "a", "无关内容。" * 1500 + "\n末尾记录：桂枝汤相关出处。"),
                                ("unselected", "a", "桂枝汤未选择资料。"), ("foreign", "b", "桂枝汤他人资料。")):
-            conn.execute("INSERT INTO uploads VALUES(?,?,?,?,?,?,?)", (fid, uid, fid + ".txt", fid, "text/plain", body, "now"))
+            conn.execute("INSERT INTO uploads(id,user_id,original_name,storage_name,media_type,extracted_text,created_at,thread_id) VALUES(?,?,?,?,?,?,?,?)", (fid, uid, fid + ".txt", fid, "text/plain", body, "now", uid))
         conn.execute("INSERT INTO chat_runs(id,thread_id,user_id,status,created_at,updated_at,source_files) VALUES('run','a','a','running','now','now',?)", (json.dumps(["selected"]),))
     return {"user_id": "a", "thread_id": "a", "run_id": "run"}
 

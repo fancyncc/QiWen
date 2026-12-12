@@ -16,7 +16,7 @@ RUN if [ "$INSTALL_KNOWLEDGE" = "true" ]; then \
 
 ARG INSTALL_TOOLS=false
 RUN if [ "$INSTALL_TOOLS" = "true" ]; then \
-      python -m pip install --no-cache-dir 'mcp>=2,<3'; \
+      python -m pip install --no-cache-dir 'mcp==2.2.0'; \
     fi
 
 ARG INSTALL_RERANK=false

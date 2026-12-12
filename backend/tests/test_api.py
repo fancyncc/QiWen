@@ -19,6 +19,11 @@ from app.retrieval import ingest_file, retrieve
 from app.safety import check_herbs
 
 
+def stored_trace(run_id):
+    from app.db import one
+    return json.loads(one("SELECT telemetry FROM chat_runs WHERE id=?", (run_id,))["telemetry"])
+
+
 def register(client: TestClient, name: str) -> tuple[str, str]:
     result = client.post("/api/register", json={"username": name, "password": "correct-horse-123"})
     assert result.status_code == 201, result.text
@@ -162,7 +167,8 @@ def test_followup_sse_multi_and_history():
         assert at("reviewer", "start") > max(at(stage, "done") for stage in ("bianzheng", "formula", "herb"))
         assert any(item["type"] == "candidate.delta" for item in events)
         assert events[-1]["done"] is True
-        assert set(events[-1]["trace"]["agents"]["artifacts"]) == {"bianzheng", "formula", "herb"}
+        assert set(stored_trace(events[-1]["run_id"])["agents"]["artifacts"]) == {"bianzheng", "formula", "herb"}
+        assert "agents" not in events[-1]["trace"]
         assert [note["expert"] for note in events[-1]["notes"]] == ["辨证", "方剂", "本草"]
         assert events[-1]["notes"][1]["recommended_formulas"] == []
         assert "甘草" in "；".join(events[-1]["notes"][2]["public_warnings"])
@@ -195,7 +201,8 @@ def test_multi_expert_cards_are_persisted_after_safety_review():
         blocked = client.post("/api/chat", headers=headers,
                               json={"message": "我最近失眠三天，白天疲劳", "thread_id": thread}).json()
         assert "药材清单已隐藏" in blocked["response"]
-        assert blocked["notes"] == []
+        assert [note["expert"] for note in blocked["notes"]] == ["辨证", "方剂", "本草"]
+        assert all(not note.get("recommended_formulas") for note in blocked["notes"])
         assert blocked["message"]["prescription"] is None
         assert blocked["flow"]["prescription_reference"] is None
 
@@ -254,8 +261,9 @@ def test_upload_validation_and_retrieval(tmp_path, monkeypatch):
                                   files={"file": ("symptoms.docx", symptom_stream.getvalue())}).json()["id"]
         attached = client.post("/api/chat", headers=headers,
                                json={"message": "请看附件", "files": [symptom_file]}).json()
-        assert attached["intent_type"] == "safety_advisory"
-        assert attached["trace"]["safety"]["pending"]["key"] == "subject"
+        assert attached["intent_type"] == "consult"
+        assert attached["trace"]["safety"]["subject"] == "self"
+        assert "这次是你本人" not in attached["response"]
         attached_trace = client.get(f'/api/threads/{attached["thread_id"]}/messages', headers=headers).json()[-1]["trace"]["events"]
         assert any(event["stage"] == "document_parse" and event["status"] == "done" for event in attached_trace)
         confirmed = client.post("/api/chat", headers=headers,
@@ -414,8 +422,9 @@ def test_full_branching_flow_persists_trace_and_session_summary(monkeypatch):
         assert 1 <= len(calls) <= 3
         saved = client.get(f"/api/threads/{thread_id}/messages", headers=headers).json()[-1]
         stages = [item["stage"] for item in saved["trace"]["events"] if item["status"] == "start"]
-        assert stages[:7] == ["prepare", "document_parse", "subject_resolve", "episode_resolve", "profile_load", "pre_safety", "inquiry"]
-        assert any(item.get("tool") == "search_classics" for item in saved["trace"]["agents"]["traces"]["bianzheng"])
+        assert stages[:8] == ["prepare", "document_parse", "query_understanding", "subject_resolve", "episode_resolve", "profile_load", "pre_safety", "inquiry"]
+        assert any(item.get("tool") == "search_classics" for item in stored_trace(result.json()["run_id"])["agents"]["traces"]["bianzheng"])
+        assert "agents" not in saved["trace"]
         # A stage-confirmed lack of candidate evidence can finish restricted
         # before spending the remaining correction budget.
         assert stages.count("formula") == stages.count("herb") == stages.count("reviewer")
@@ -447,7 +456,7 @@ def test_skip_urgent_and_exhausted_retrieval_routes(monkeypatch):
         skipped_trace = client.get(f'/api/threads/{skipped["thread_id"]}/messages', headers=headers).json()[-1]["trace"]["events"]
         skipped_stages = [event["stage"] for event in skipped_trace if event["status"] == "start"]
         assert {"bianzheng", "formula", "herb", "reviewer"} <= set(skipped_stages)
-        assert not any(row.get("tool") == "search_classics" for row in skipped["trace"]["agents"]["traces"]["bianzheng"])
+        assert not any(row.get("tool") == "search_classics" for row in stored_trace(skipped["run_id"])["agents"]["traces"]["bianzheng"])
         assert "本轮按要求未检索古籍" in skipped["response"]
         assert skipped["verification"]["main_chain_completed"]
 
@@ -467,7 +476,7 @@ def test_skip_urgent_and_exhausted_retrieval_routes(monkeypatch):
         exhausted_trace = client.get(f'/api/threads/{exhausted["thread_id"]}/messages', headers=headers).json()[-1]["trace"]["events"]
         exhausted_stages = [event["stage"] for event in exhausted_trace if event["status"] == "start"]
         # Bounded narrower retries retain the same positive observations.
-        searches = [r for r in exhausted["trace"]["agents"]["traces"]["bianzheng"] if r.get("tool") == "search_classics"]
+        searches = [r for r in stored_trace(exhausted["run_id"])["agents"]["traces"]["bianzheng"] if r.get("tool") == "search_classics"]
         assert 1 <= len(searches) <= 3
         assert "检索结果相关性不足" not in exhausted["response"]
         assert "当前没有可引用的古籍片段" in exhausted["response"]

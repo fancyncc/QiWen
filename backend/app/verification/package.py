@@ -109,6 +109,7 @@ def required_criteria(state, draft):
 
 def build_package(state, data, draft, checks):
     package = ReviewPackage(package_id=str(uuid4()), run_id=state["run_id"], original_query=state["message"],
+        profile_update_proposal=state.get("profile_update_proposal"),
         goal=ConsultationGoal.model_validate(data["goal"]), workflow_cursor=WorkflowCursor.model_validate(data["cursor"]),
         scope=ScopeSnapshot.model_validate(data["scope"]), facts=[FactRecord.model_validate(f) for f in data["facts"]],
         pending_questions=[PendingQuestion.model_validate(q) for q in data.get("pending_questions", [])],

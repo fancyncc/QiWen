@@ -32,6 +32,12 @@ def manager(user=Depends(current_user)):
     return user
 
 
+def administrator(user=Depends(manager)):
+    if not one("SELECT 1 FROM user_permissions WHERE user_id=? AND scope='knowledge:admin'", (user["id"],)):
+        raise HTTPException(403, "需要索引发布管理员权限")
+    return user
+
+
 class SourceInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=200)
@@ -104,3 +110,54 @@ def job(job_id: str, _user=Depends(manager)):
 @router.get("/index-state")
 def index_state(_user=Depends(manager)):
     return jobs.index_state()
+
+
+from .records import RecordInput
+
+
+@router.post("/records", status_code=201)
+def structured_record(body: RecordInput, user=Depends(manager)):
+    from .records import register
+    try:
+        return register(body, user["id"])
+    except ValueError:
+        raise HTTPException(422, "结构化字段必须绑定已核验版本、原文字符位置和对应Chunk，不得扩写无依据内容") from None
+
+
+class IndexPublication(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    approval_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    expected_head: str | None
+
+
+@router.post("/index-rebuild", status_code=202)
+def rebuild(_user=Depends(manager)):
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        job_id = service.enqueue_index(db, full_rebuild=True, force=True)
+    return {"job_id": job_id}
+
+
+@router.post("/index-reconcile")
+def reconcile_index(_user=Depends(manager)):
+    try:
+        return jobs.reconcile()
+    except Exception:
+        raise HTTPException(503, "索引对账依赖暂不可用，未修改当前发布索引") from None
+
+
+@router.post("/index-builds/{build_id}/activate")
+def activate_index(build_id: str, body: IndexPublication, user=Depends(administrator)):
+    return publish_index(build_id, body, user)
+
+
+@router.post("/index-builds/{build_id}/rollback")
+def rollback_index(build_id: str, body: IndexPublication, user=Depends(administrator)):
+    return publish_index(build_id, body, user, rollback=True)
+
+
+def publish_index(build_id, body, user, *, rollback=False):
+    try:
+        return jobs.activate(build_id, body.approval_hash, body.expected_head, user["id"], rollback=rollback)
+    except (ValueError, jobs.SourceChanged):
+        raise HTTPException(409, "构建、来源、模型配置或当前索引已变化，请重新核验具体构建后发布") from None

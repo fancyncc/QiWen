@@ -69,6 +69,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  getRunDiagnostics: (runId: string) => request<{ run_id: string; telemetry: unknown; records: { stage: string; kind: string; payload: unknown; created_at: string }[] }>(`/ops/runs/${encodeURIComponent(runId)}/diagnostics`),
+  getProfileVersions: (userId: string) => request<{ profile_version_id: string; version_no: number; reported_profile: Record<string, string>; created_at: string }[]>(`/profiles/${encodeURIComponent(userId)}/versions`),
   // 认证
   login: (username: string, password: string) =>
     request<TokenResponse>("/login", {
@@ -137,10 +139,11 @@ export const api = {
     request<ChatResponse>("/chat", { method: "POST", body: JSON.stringify(req) }),
 
   // 文件上传（multipart，不带 Content-Type 让浏览器自动设置 boundary）
-  upload: async (file: File): Promise<UploadResponse> => {
+  upload: async (file: File, threadId?: string): Promise<UploadResponse> => {
     const requestToken = useAuthStore.getState().token;
     const fd = new FormData();
     fd.append("file", file);
+    if (threadId) fd.append("thread_id", threadId);
     const res = await fetch(`${API_BASE}/upload`, {
       method: "POST",
       headers: authHeaders(requestToken),

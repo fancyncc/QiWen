@@ -341,7 +341,8 @@ def test_cancel_during_terminal_review_cannot_publish_or_consume_permit(account,
     assert one("SELECT execution_status FROM review_attempts WHERE run_id=?", (run_id,))["execution_status"] == "cancelled"
     assert one("SELECT COUNT(*) AS n FROM release_permits WHERE run_id=? AND status='consumed'", (run_id,))["n"] == 0
     assert one("SELECT COUNT(*) AS n FROM run_events WHERE run_id=? AND type='answer.final'", (run_id,))["n"] == 0
-    assert one("SELECT COUNT(*) AS n FROM thread_safety_state WHERE user_id=?", (user_id,))["n"] == 0
+    assert one("SELECT COUNT(*) AS n FROM thread_safety_state WHERE user_id=?", (user_id,))["n"] == 1
+    assert one("SELECT COUNT(*) AS n FROM conversation_summary_tasks WHERE trigger_run_id=?", (run_id,))["n"] == 0
 
 
 @pytest.mark.parametrize("protocol", ["native", "json"])

@@ -142,6 +142,10 @@ async def retrieve_classics(plan: dict, limit=4) -> tuple[list[dict], dict]:
         if rows and not checked:
             trace.update(outcome="source_changed", warning="资料已更新，本轮原证据不再引用。")
         return checked, trace
+    from .evidence_planning import reserve
+    if not reserve(context, plan):
+        return [], {"outcome": "evidence_budget_exhausted", "warning": "本证据需求三轮检索已用尽，请保留缺口并完成受限分析。",
+                    "retryable": False, "selected": [], "rerank": {"status": "not_started"}, "mmr": {"status": "not_started"}}
     stage_data = {}
     timing_token = timings.set(stage_data)
     partial = {}
@@ -167,6 +171,15 @@ async def retrieve_classics(plan: dict, limit=4) -> tuple[list[dict], dict]:
         deadline.reset(deadline_token)
         timings.reset(timing_token)
         progress_trace.reset(progress_token)
+    if plan.get("evidence_requirement"):
+        from .evidence_planning import coverage
+        rows, report = coverage(rows, plan)
+        trace["coverage"] = report
+        trace["selected"] = [item for item in trace["selected"] if item["id"] in {r["id"] for r in rows}]
+        if trace.get("outcome") == "success" and not rows:
+            trace["outcome"] = "no_match"
+        from .conversation_store import diagnostic
+        diagnostic(context.run_id if context else None, "retrieval", "coverage_check", report)
     elapsed_ms = round((time.monotonic() - started) * 1000)
     remaining_ms = max(0, round((end - time.monotonic()) * 1000))
     # Do not start another similarly-sized pass with only the tail of its budget.
@@ -180,6 +193,11 @@ async def retrieve_classics(plan: dict, limit=4) -> tuple[list[dict], dict]:
     if context:
         if trace["outcome"] in {"timeout", "dependency_error", "model_unavailable", "index_empty", "corpus_empty"}:
             context.retrieval_terminal = trace["outcome"]
+        from .knowledge_ingestion.records import for_chunks
+        structured = for_chunks([row["id"] for row in rows])
+        for row in rows:
+            if row["id"] in structured:
+                row.setdefault("retrieval", {})["structured_records"] = structured[row["id"]]
         context.retrieval_cache[key] = deepcopy((rows, trace))
     last_observation.clear()
     last_observation.update(observed_at=time.time(), outcome=trace["outcome"],
