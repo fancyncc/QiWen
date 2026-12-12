@@ -81,3 +81,109 @@ def test_final_request_has_one_schema_and_no_attempt_telemetry(monkeypatch):
     finally:
         model.invocation.reset(token)
     assert len(requests) == 2
+
+def test_three_formula_calls_share_space_and_only_visible_rows_can_be_cited(monkeypatch):
+    from app.stage_acceptance import evaluate_stage
+    from app.agents.multi import FormulaArtifact
+    from app.agents.tools import FORMULA_TOOL, HERB_TOOL, DOSAGE_TOOL, COMPATIBILITY_TOOL
+    from app.agents import runtime
+    monkeypatch.setattr("app.db.one", lambda *_: None)
+
+    monkeypatch.setenv("QIWEN_MODEL_FORMULA_CONTEXT_LIMIT", "32768")
+    monkeypatch.setenv("QIWEN_MODEL_FORMULA_OUTPUT_RESERVE", "4096")
+    patient = {"facts": "原" * 4900, "denied": ["合成否认"], "allergies": ["合成过敏原"]}
+    rows = [{"name": str(i), "indication": "x" * 1850, "contraindications": "保留禁忌",
+             "herbs": [{"name": "合成药", "source_ids": [f"ref-{i}"]}]} for i in range(8)]
+    async def lookup(spec, state, args):
+        return {"formulas": rows[:1] if args["query"] == "first" else rows[1:], "warning": "保留警告"}
+    monkeypatch.setattr(runtime, "_execute_tool", lookup)
+    sent = []
+    def handler(request):
+        body = json.loads(request.content)
+        assert estimate({"messages": body["messages"], "tools": []}) <= 28160
+        data = json.loads(body["messages"][1]["content"])["conversation"]
+        sent.append(data)
+        if len(sent) == 1:
+            return output(json.dumps({"tool_calls": [{"name": "search_formulas", "arguments": {"query": q}}
+                                                     for q in ("first", "second", "third")]}))
+        assert data[0]["content"] == patient
+        assert len(data[1]["tool_calls"]) == 3
+        assert [m["tool_call_id"] for m in data[2:]] == [c["id"] for c in data[1]["tool_calls"]]
+        a, b, c = [m["content"]["result"] for m in data[2:]]
+        assert a["formulas"] == rows[:1] and b["formulas"][0] == rows[1]
+        assert b["warning"] == "保留警告" and "7" in b["omitted_evidence_ids"]
+        assert c["same_result_as_tool_call_id"] == data[3]["tool_call_id"]
+        return output(json.dumps({"status": "completed", "information_gap": "evidence", "evidence_ids": ["ref-0"]}))
+
+    configure(monkeypatch, handler)
+    ctx = model.InvocationContext(tool_protocol="json")
+    token = model.invocation.set(ctx)
+    try:
+        run = asyncio.run(run_agent_graph(name="方剂 Agent", role="formula", task=json.dumps(patient, ensure_ascii=False),
+            state={"architecture_version": "test"}, tools=[FORMULA_TOOL, HERB_TOOL, DOSAGE_TOOL, COMPATIBILITY_TOOL],
+            output_schema=FormulaArtifact, mock_planner=lambda *_: None, max_steps=8))
+    finally:
+        model.invocation.reset(token)
+    assert len(sent) == 2 and ctx.calls[-1]["budget"]["capacity_final_round"]
+    assert run.observations[-1]["result"]["formulas"] == rows[1:]
+    assert run.visible == ctx.stage_visible["formula"]
+    receipt = evaluate_stage("formula", {}, {"plan": rows[-1], "evidence_ids": ["ref-7"]},
+                             observations=run.observations, visible_observations=run.visible)
+    assert {"unknown_plan_source", "unknown_evidence_reference"} <= set(receipt["reasons"])
+
+
+def test_native_formula_batch_keeps_complete_rows_and_original_messages(monkeypatch):
+    monkeypatch.setenv("QIWEN_MODEL_FORMULA_CONTEXT_LIMIT", "6500")
+    monkeypatch.setenv("QIWEN_MODEL_FORMULA_OUTPUT_RESERVE", "512")
+    rows = [{"name": str(i), "contraindications": "x" * 1400} for i in range(6)]
+    messages = [{"role": "system", "content": "contract"}, {"role": "user", "content": "patient"},
+                {"role": "assistant", "tool_calls": [{"id": "a"}, {"id": "b"}]}]
+    for key in ("a", "b"):
+        messages.append({"role": "tool", "tool_call_id": key, "content": json.dumps(
+            {"tool": "search_formulas", "status": "success", "result": {"formulas": rows}})})
+    original = copy.deepcopy(messages)
+    packed, _, budget = budget_request(messages, [], "formula")
+    result = json.loads(packed[-2]["content"])["result"]
+    assert result["formulas"] == rows[:3] and result["omitted_evidence_ids"] == ["3", "4", "5"]
+    assert json.loads(packed[-1]["content"])["result"] == {"same_result_as_tool_call_id": "a"}
+    assert messages == original and not budget["dropped_tool_call_ids"]
+
+
+def test_herb_batch_fits_without_trimming_risk_or_dose(monkeypatch):
+    from app.agents import runtime, tools
+    from app.agents.multi import HerbReviewArtifact
+    from app.context_budget import tool_views
+
+    monkeypatch.setattr("app.db.one", lambda *_: None)
+    monkeypatch.setenv("QIWEN_MODEL_HERB_CONTEXT_LIMIT", "32768")
+    monkeypatch.setenv("QIWEN_MODEL_HERB_OUTPUT_RESERVE", "4096")
+    records = {str(i): {"name": str(i), "contraindications": "风险" * 95,
+                        "structured_dosage": {"min": None, "max": None},
+                        "source_ids": [f"source-{i}"]} for i in range(8)}
+
+    async def lookup(spec, state, args):
+        return records[args["name"]]
+
+    def handler(request):
+        body = json.loads(request.content)
+        data = json.loads(body["messages"][1]["content"])["conversation"]
+        assert estimate({"messages": body["messages"], "tools": []}) <= 28160
+        if len(data) == 1:
+            return output(json.dumps({"tool_calls": [{"name": "lookup_herb", "arguments": {"name": key}}
+                                                     for key in records]}))
+        assert [item["result"] for item in tool_views(data)] == list(records.values())
+        return output(json.dumps({"status": "revise", "information_gap": "evidence"}))
+
+    configure(monkeypatch, handler)
+    monkeypatch.setattr(runtime, "_execute_tool", lookup)
+    ctx = model.InvocationContext(tool_protocol="json")
+    token = model.invocation.set(ctx)
+    try:
+        run = asyncio.run(run_agent_graph(name="本草 Agent", role="herb", task="x" * 16000,
+            state={}, tools=[tools.PROFILE_TOOL, tools.HERB_TOOL, tools.DOSAGE_TOOL,
+                             tools.COMPATIBILITY_TOOL, tools.USER_RISK_TOOL],
+            output_schema=HerbReviewArtifact, mock_planner=lambda *_: None, max_steps=12))
+    finally:
+        model.invocation.reset(token)
+    assert run.output["status"] == "revise" and len(run.visible) == 8
+    assert ctx.calls[-1]["budget"]["capacity_final_round"]

@@ -65,14 +65,12 @@ def evaluate_stage(stage: str, state: dict, artifact: dict, *, observations=(), 
 
     if stage not in STAGES:
         raise ValueError("Unsupported acceptance stage")
-    allowed = source_ids(list(observations))
-    allowed.update(source_ids([{"status": "success", "result": {"formulas": list(sources)}}]))
-    allowed.update(row["id"] for row in state.get("docs", []) if isinstance(row.get("id"), str))
+    copied_refs = source_ids([{"status": "success", "result": {"formulas": list(sources)}}])
     visible = (source_ids(list(observations) if visible_observations is None else visible_observations)
                | {row["id"] for row in (state.get("docs", []) if visible_docs is None else visible_docs)
                   if isinstance(row.get("id"), str)})
     if visible_observations is None:
-        visible |= source_ids([{"status": "success", "result": {"formulas": list(sources)}}])
+        visible |= copied_refs
     reasons, status, blocking = [], "passed", False
 
     def reject(reason):
@@ -127,10 +125,11 @@ def evaluate_stage(stage: str, state: dict, artifact: dict, *, observations=(), 
         if not plan.get("herbs"):
             limit("no_candidate")
         else:
-            all_sources = list(sources) + [row for item in observations if item.get("status") == "success"
+            seen = observations if visible_observations is None else visible_observations
+            all_sources = list(sources) + [row for item in seen if item.get("status") == "success"
                                          for row in item.get("result", {}).get("formulas", [])]
             plan_refs = {ref for herb in plan["herbs"] for ref in herb.get("source_ids", [])}
-            if plan_refs - allowed:
+            if plan_refs - (visible | copied_refs):
                 reject("unknown_plan_source")
             if not matches_source(plan, all_sources):
                 limit("composition_not_sourced")

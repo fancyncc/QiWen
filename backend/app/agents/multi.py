@@ -269,10 +269,10 @@ async def formula_agent(state: dict) -> dict:
         return pause_for_answer(state, "formula", artifact, run)
     from ..formula_selection import repair_source_choice
     from .runtime import _execute_tool
-    sources = [row for observation in run.observations
+    sources = [row for observation in (run.visible if run.visible is not None else run.observations)
                if observation.get("tool") == "search_formulas" and observation.get("status") == "success"
                for row in observation.get("result", {}).get("formulas", [])]
-    if not sources:
+    if not sources and not any(item.get("result", {}).get("formulas") for item in run.observations):
         # Even a model that prematurely ends must obtain source data. Keep this
         # read-only lookup in the public execution trace like model tool calls.
         result = await _execute_tool(FORMULA_TOOL, state, {"query": formula_query[:300] or _query(state)[:300]})

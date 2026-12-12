@@ -13,6 +13,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .. import model
+from ..context import ContextBudgetError
 from ..blocking import deadline, run_blocking
 from ..run_budget import RunBudgetExceeded
 
@@ -54,6 +55,7 @@ class AgentRun:
     output: dict
     trace: list[dict]
     observations: list[dict]
+    visible: list[dict] | None = None
 
 
 class AgentLoopError(RuntimeError):
@@ -222,9 +224,15 @@ async def run_agent_graph(
             context.tool_contracts[key] = fingerprint
     diagnostic(state.get("run_id"), role, "tool_contract_snapshot", contracts)
 
-    async def structured_decision(current: AgentState) -> dict:
+    visible = list(initial_observations)
+
+    def remember(messages):
+        from ..context_budget import tool_views
+        visible[:] = [*initial_observations, *tool_views(messages)]
+
+    async def structured_decision(current: AgentState, *, finish=False) -> dict:
         remaining = max_steps - current["step"]
-        final_round = (remaining == 1 or (remaining == 2 and current["step"] > 0)
+        final_round = (finish or remaining == 1 or (remaining == 2 and current["step"] > 0)
                        or bool(current["format_retries"] and current["observations"]))
         instruction = (
             system + "\n当前使用 JSON 工具决策协议。每轮只返回一个 JSON 对象。"
@@ -249,17 +257,24 @@ async def run_agent_graph(
         # Account for escaping in the JSON envelope, including the schema that
         # acomplete_json appends. Keep patient input and the latest tool group.
         full_system = instruction + "\n只输出 JSON 对象，不要 Markdown。JSON Schema：" + json.dumps(model.schema_for_model(schema), ensure_ascii=False, separators=(",", ":"))
-        if role == "reviewer":
-            # The reviewer already receives structured frozen data. Avoid a
-            # second JSON-in-JSON conversation envelope and its escaping cost.
-            payload = "\n\n".join(message["role"] + ":\n" + (message.get("content") or "")
-                + ("\n" + json.dumps(message["tool_calls"], ensure_ascii=False, separators=(",", ":")) if message.get("tool_calls") else "")
-                for message in current["messages"] if message["role"] != "system" and not message.get("tool_calls"))
-            from ..context_budget import budget_request
-            budget_request([{"role": "system", "content": full_system}, {"role": "user", "content": payload}], [], role)
-            dropped = []
-        else:
-            payload, dropped = budget_conversation(full_system, current["messages"], role, remaining=remaining)
+        try:
+            if role == "reviewer":
+                # Frozen reviewer data is never trimmed.
+                payload = "\n\n".join(message["role"] + ":\n" + (message.get("content") or "")
+                    for message in current["messages"] if message["role"] != "system" and not message.get("tool_calls"))
+                from ..context_budget import budget_request
+                budget_request([{"role": "system", "content": full_system}, {"role": "user", "content": payload}], [], role)
+                dropped = []
+                remember(current["messages"])
+            else:
+                payload, dropped = budget_conversation(full_system, current["messages"], role, remaining=remaining)
+                remember(json.loads(payload)["conversation"])
+        except ContextBudgetError:
+            # Repack from the original transcript with only the final schema.
+            # This is a local preflight, not an additional model call.
+            if final_round or not any(m["role"] == "tool" for m in current["messages"]):
+                raise
+            return await structured_decision(current, finish=True)
         if dropped:
             instruction += "\n较早工具轮次因预算被整组省略。只能依据当前可见工具证据，不得引用已省略结果。"
         call_count = len(context.calls) if context else 0
@@ -271,6 +286,8 @@ async def run_agent_graph(
             if context and len(context.calls) > call_count:
                 context.calls[-1]["kind"] = "structured_tool_decision"
                 context.calls[-1].setdefault("budget", {})["dropped_tool_call_ids"] = dropped
+                if finish:
+                    context.calls[-1]["budget"]["capacity_final_round"] = True
         if final_round:
             return {"final": decision}
         has_tools = bool(decision.get("tool") or decision.get("tool_calls"))
@@ -319,6 +336,12 @@ async def run_agent_graph(
             else:
                 try:
                     decision = await model.achat_tools(current["messages"], schemas, role=role)
+                    if context and role in context.stage_visible:
+                        visible[:] = [*initial_observations, *context.stage_visible[role]]
+                    else:
+                        from ..context_budget import budget_request
+                        packed, _, _ = budget_request(current["messages"], schemas, role)
+                        remember(packed)
                 except RunBudgetExceeded:
                     raise
                 except RuntimeError:
@@ -398,8 +421,13 @@ async def run_agent_graph(
                     "confirmed_fact_count": len(result.get("confirmed_facts", []))}}
             if context and context.emit:
                 context.emit("agent.observation", {"agent": name, "observation": public_observation})
+            # Keep the public event small, but allocate formula rows only once
+            # the complete batch and the actual decision schema are known.
+            model_view = dict(visible_observation)
+            if tool_name == "search_formulas" and observation.get("status") == "success":
+                model_view["result"] = observation["result"]
             reply = {"role": "tool", "tool_call_id": call["id"], "content":
-                     json.dumps({key: value for key, value in visible_observation.items()
+                     json.dumps({key: value for key, value in model_view.items()
                                  if key not in {"arguments", "attempts", "started_at", "elapsed_ms", "tool_version"}},
                                 ensure_ascii=False, default=str, separators=(",", ":"))}
             return observation, public_observation, reply
@@ -465,8 +493,9 @@ async def run_agent_graph(
                 instructions = (f"你是{name}。根据上下文中本次用户事实、已回答问题及实际工具结果重新生成完整阶段产物。"
                                 "保留否认、未知、过敏、用药与对象范围；不得编造来源、症状、剂量或安全批准。"
                                 "不输出内部思维链，不再调用工具；按最后的修正要求和当前Schema完成。")
-                full_system = instructions + "\n只输出 JSON 对象，不要 Markdown。JSON Schema：" + json.dumps(model.schema_for_model(schema), ensure_ascii=False)
+                full_system = instructions + "\n只输出 JSON 对象，不要 Markdown。JSON Schema：" + json.dumps(model.schema_for_model(schema), ensure_ascii=False, separators=(",", ":"))
                 payload, dropped = budget_conversation(full_system, repair_messages, role, remaining=1)
+                remember(json.loads(payload)["conversation"])
                 if dropped:
                     instructions += "\n较早工具轮次因预算被整组省略。只能依据当前可见工具证据，不得引用已省略结果。"
                 corrected = await model.acomplete_json(instructions, payload, role=role, schema=schema, stream_output=False)
@@ -484,7 +513,9 @@ async def run_agent_graph(
             artifact = await validate_followup(state, artifact, repair_followup, assessment=role == "bianzheng",
                                                finalize=finalize_followup)
             from ..stage_acceptance import evaluate_stage, StageRejected
-            receipt = (evaluate_stage(role, state, artifact, observations=current["observations"])
+            if model.MODEL_MODE == "mock":
+                visible[:] = current["observations"]
+            receipt = (evaluate_stage(role, state, artifact, observations=current["observations"], visible_observations=visible)
                        if state.get("architecture_version") or state.get("identity_mode") == "clinical" else {"blocking": False})
             if receipt["blocking"]:
                 from ..conversation_store import diagnostic
@@ -534,11 +565,15 @@ async def run_agent_graph(
         if (context and context.cancelled) or isinstance(exc.__cause__, asyncio.CancelledError):
             raise asyncio.CancelledError from None
         raise
+    # Downstream reference cards read the stage trace. Keep the public
+    # metadata, but do not restore candidates omitted from the final request.
+    if model.MODEL_MODE != "mock":
+        by_id = {item["tool_call_id"]: item for item in visible if item.get("tool_call_id")}
+        for entry in result["trace"]:
+            if entry.get("tool") in {"search_formulas", "lookup_herb"} and entry.get("status") == "success":
+                entry["result"] = by_id.get(entry.get("tool_call_id"), {}).get("result", {})
     if context:
         context.stage_artifacts[role] = result["output"]
         context.stage_observations[role] = result["observations"]
-        last = context.calls[-1] if context.calls and context.calls[-1].get("role") == role else {}
-        dropped = set(last.get("budget", {}).get("dropped_tool_call_ids", []))
-        context.stage_visible[role] = [item for item in result["trace"] if item.get("tool")
-                                       and item.get("tool_call_id") not in dropped]
-    return AgentRun(result["output"], result["trace"], result["observations"])
+        context.stage_visible[role] = visible
+    return AgentRun(result["output"], result["trace"], result["observations"], visible)

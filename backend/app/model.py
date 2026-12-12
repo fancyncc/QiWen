@@ -399,6 +399,9 @@ async def achat_tools(messages: list[dict], tools: list[dict], *, role: str) -> 
                    "tools": tools, "tool_choice": "auto"}
         from .context_budget import budget_request
         payload["messages"], payload["max_tokens"], record["budget"] = budget_request(messages, tools, role)
+        if context:
+            from .context_budget import tool_views
+            context.stage_visible[role] = tool_views(payload["messages"])
         observe_input("model_request", {"role": role, "messages": payload["messages"], "budget": record["budget"]})
         async with httpx.AsyncClient(timeout=config.timeout) as client:
             for attempt in range(config.retries + 1):
