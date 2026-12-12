@@ -118,6 +118,7 @@ class AgentState(TypedDict):
     retry_validation: bool
     decision_protocol: str
     decision_failed: bool
+    finalize_next: bool
 
 
 class StructuredToolCall(BaseModel):
@@ -131,6 +132,12 @@ class StructuredToolCall(BaseModel):
         if isinstance(value, dict) and value.get("arguments", {}) is None:
             return {**value, "arguments": {}}
         return value
+
+
+class ToolSelection(BaseModel):
+    """Capacity fallback. No artifact can be accepted in this phase."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tool_calls: list[StructuredToolCall] = Field(max_length=20)
 
 
 class StructuredDecision(BaseModel):
@@ -190,11 +197,12 @@ async def run_agent_graph(
         f"你是{name}。围绕任务自主选择允许的工具。每次收到工具结果后判断证据是否足够；"
         "文献依据不足时继续调用工具；需要用户补充必要病情资料时，按最终 Schema 的状态枚举返回追问和 patient 资料缺口。"
         "不得编造工具结果、出处、剂量或安全结论。不要输出思维链。")
+    contracts_text = ("\n允许工具的返回契约（输入参数见工具定义）："
+                      + json.dumps(model.output_contracts_for_model(tools), ensure_ascii=False, separators=(",", ":")))
     system = (prefix + system_rules +
         "结束时只输出符合以下 JSON Schema 的对象："
         + json.dumps(model.schema_for_model(output_schema), ensure_ascii=False, separators=(",", ":"))
-        + "\n允许工具的返回契约（输入参数见工具定义）："
-        + json.dumps(model.output_contracts_for_model(tools), ensure_ascii=False, separators=(",", ":"))
+        + contracts_text
     )
     messages = [{"role": "system", "content": system}, {"role": "user", "content": task}]
     # Deterministic workflow prefetch is visible in the task's clinical context.
@@ -230,9 +238,9 @@ async def run_agent_graph(
         from ..context_budget import tool_views
         visible[:] = [*initial_observations, *tool_views(messages)]
 
-    async def structured_decision(current: AgentState, *, finish=False) -> dict:
+    async def structured_decision(current: AgentState, *, finish=False, selection=False) -> dict:
         remaining = max_steps - current["step"]
-        final_round = (finish or remaining == 1 or (remaining == 2 and current["step"] > 0)
+        final_round = (finish or current["finalize_next"] or remaining == 1 or (remaining == 2 and current["step"] > 0)
                        or bool(current["format_retries"] and current["observations"]))
         instruction = (
             system + "\n当前使用 JSON 工具决策协议。每轮只返回一个 JSON 对象。"
@@ -253,6 +261,12 @@ async def run_agent_graph(
             instruction = (prefix + system_rules + "\n这是最后一次决策，只输出最终产物 JSON，不再请求工具。"
                            "根据已经取得的实际资料完成任务；资料不足时返回资料待补充或受限状态，不得编造证据。")
         schema = output_schema if final_round else StructuredDecision
+        if selection:
+            schema = ToolSelection
+            instruction = (prefix + system_rules + contracts_text +
+                           "\n本轮只选择工具，输出 tool_calls 数组，每项含 name 和 arguments。"
+                           "无需工具时返回空数组，下一轮按最终契约生成产物。禁止在本轮生成产物。工具定义："
+                           + json.dumps(schemas, ensure_ascii=False, separators=(",", ":")))
         from ..context_budget import budget_conversation
         # Account for escaping in the JSON envelope, including the schema that
         # acomplete_json appends. Keep patient input and the latest tool group.
@@ -272,8 +286,14 @@ async def run_agent_graph(
         except ContextBudgetError:
             # Repack from the original transcript with only the final schema.
             # This is a local preflight, not an additional model call.
-            if final_round or not any(m["role"] == "tool" for m in current["messages"]):
+            if final_round or selection:
                 raise
+            if not any(m["role"] == "tool" for m in current["messages"]):
+                # The first request has no evidence to trim. Separate tool
+                # selection from artifact generation, retaining both contracts.
+                if not tools:
+                    return await structured_decision(current, finish=True)
+                return await structured_decision(current, selection=True)
             return await structured_decision(current, finish=True)
         if dropped:
             instruction += "\n较早工具轮次因预算被整组省略。只能依据当前可见工具证据，不得引用已省略结果。"
@@ -288,8 +308,12 @@ async def run_agent_graph(
                 context.calls[-1].setdefault("budget", {})["dropped_tool_call_ids"] = dropped
                 if finish:
                     context.calls[-1]["budget"]["capacity_final_round"] = True
+                if selection:
+                    context.calls[-1]["budget"]["capacity_tool_selection"] = True
         if final_round:
             return {"final": decision}
+        if selection and not decision["tool_calls"]:
+            return {"finalize_next": True}
         has_tools = bool(decision.get("tool") or decision.get("tool_calls"))
         if has_tools == (decision.get("final") is not None) or (decision.get("tool") and decision.get("tool_calls")):
             raise model.InvalidModelOutput(f"{name}必须选择工具或最终产物之一",
@@ -355,6 +379,9 @@ async def run_agent_graph(
                         context.tool_protocol = protocol
                     decision = await structured_decision(current)
 
+        if decision.get("finalize_next"):
+            # Re-enter the model node so both step and request limits apply.
+            return {"step": step, "decision_failed": True, "finalize_next": True, "decision_protocol": protocol}
         calls = decision.get("tool_calls") or []
         if decision.get("tool"):
             calls = [{"id": f"action-{name}-{step}", "name": decision["tool"],
@@ -556,7 +583,7 @@ async def run_agent_graph(
             {"messages": messages, "observations": initial_observations, "trace": list(initial_observations), "repeats": {}, "step": 0,
              "decision": {}, "calls": [], "output": {}, "format_retries": context.agent_decisions.get(format_key, 0) if context else 0, "retry_validation": False,
              "decision_protocol": context.tool_protocol if context else ("json" if model.TOOL_PROTOCOL == "json" else "native"),
-             "decision_failed": False},
+             "decision_failed": False, "finalize_next": False},
             config={"recursion_limit": max(2, 2 * max_steps + 2)},
         )
     except Exception as exc:

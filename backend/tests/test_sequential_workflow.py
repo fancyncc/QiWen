@@ -408,3 +408,47 @@ def test_source_change_after_review_cannot_release_stale_candidate(account, monk
         with connection() as db:
             for name, indication in originals:
                 db.execute("UPDATE formulas SET indication=? WHERE name=?", (indication, name))
+
+
+def test_long_clinical_review_reads_all_artifacts_within_budget(account, monkeypatch):
+    from app.agents import multi
+    from app.context_budget import budget_request
+    from test_model import configure, output
+
+    original_graph, original_review = multi.run_agent_graph, agent.review
+    calls = []
+
+    async def longer_assessment(**kwargs):
+        result = await original_graph(**kwargs)
+        if kwargs["role"] == "bianzheng":
+            result.output.update(conclusion=("合成辨证依据与鉴别条件" * 9 + "。") * 12,
+                                 summary="合成辨证摘要" * 15)
+        return result
+
+    async def compatible(package, state, maximum_steps, maximum_tools):
+        expected = report(package).model_dump()
+        def respond(request):
+            body = json.loads(request.content)
+            messages = body["messages"]
+            system = messages[0]["content"]
+            calls.append(budget_request(messages, [], "reviewer")[2]["estimated_input_tokens"])
+            if len(calls) == 1:
+                args = {"artifact_refs": [{"artifact_id": a.artifact_id, "revision": a.revision,
+                                           "payload_sha256": a.payload_sha256} for a in package.artifacts]}
+                return output(json.dumps({"tool_calls": [{"name": "read_review_artifact", "arguments": args}]}))
+            assert ("合成辨证依据与鉴别条件" * 9 + "。") * 12 in messages[1]["content"]
+            return output(json.dumps(expected if "最后一次决策" in system else {"final": expected}))
+        with monkeypatch.context() as local:
+            configure(local, respond)
+            model.invocation.get().tool_protocol = "json"
+            local.setenv("QIWEN_MODEL_REVIEWER_CONTEXT_LIMIT", "32768")
+            local.setenv("QIWEN_MODEL_REVIEWER_OUTPUT_RESERVE", "4096")
+            return await original_review(package, state, maximum_steps, maximum_tools)
+
+    monkeypatch.setattr(multi, "run_agent_graph", longer_assessment)
+    monkeypatch.setattr(agent, "review", compatible)
+    result = chat(account)
+    failure = one("SELECT payload_json FROM conversation_diagnostics WHERE run_id IN (SELECT id FROM chat_runs WHERE user_id=?) AND kind='run_failure'", (account[2],))
+    assert result.status_code == 200, (calls, str(json.loads(failure["payload_json"]).get("capacity", {})) if failure else {})
+    assert result.json()["verification"]["main_chain_completed"]
+    assert len(calls) == 2 and max(calls) <= 28160

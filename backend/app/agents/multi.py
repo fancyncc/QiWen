@@ -59,6 +59,14 @@ class HerbReviewArtifact(BaseModel):
     clinical_review: str = Field(default="", max_length=2400)
 
 
+def _clinical_task(state: dict) -> dict:
+    """Workflow owns dispatch, permissions and provenance. The clinical bundle
+    already carries the current message, profile, facts and their sources."""
+    task = state.get("stage_task") or {}
+    return {key: task[key] for key in ("expert", "purpose", "goal_text", "issue_ids", "evidence_ids")
+            if task.get(key)}
+
+
 def _query(state: dict) -> str:
     return state.get("search_query") or " ".join(state.get("symptoms", [])) or state.get("message", "")[:200]
 
@@ -174,7 +182,7 @@ async def bianzheng_agent(state: dict) -> dict:
         "goal": ("本轮仅整理辨证假设与不确定性，不拟定个人用药。已明确的非草药过敏保留待复核，不单独阻断辨证知识分析；必要症状资料不足仍正常追问。"
                  if state.get("analysis_only") else "形成有证据支持、明确不确定性的辨证假设；资料不足时请求用户补充。"),
         "current_message": state.get("message", ""), "symptoms": state.get("symptoms", []),
-        "stage_task": state.get("stage_task"),
+        "stage_task": _clinical_task(state),
         "review_requirements": state.get("workflow_state", {}).get("repair_ticket"),
         "denied_symptoms": state.get("denied_symptoms", []), "retrieval_query": query,
         "patient_context": clinical_context(state),
@@ -253,8 +261,8 @@ async def formula_agent(state: dict) -> dict:
         "goal": ("结合已有初步辨证及已回答资料，检索有来源的方剂，尽量形成带条件的处方参考及具体组成，剂量全部留空，不确认个人适用性。已明确的非草药过敏保留待医师复核。无证据支持候选时如实说明，不编造条目。"
                  if state.get("analysis_only") else "根据辨证产物形成结构化候选方剂。先查询方剂和药材，缺少剂量证据时必须留空，不得猜测。"),
         "diagnosis": state.get("diagnosis", ""), "symptoms": state.get("symptoms", []),
-        "profile": state.get("profile", {}), "review_feedback": state.get("safety_errors", []),
-        "stage_task": state.get("stage_task"),
+        "review_feedback": state.get("safety_errors", []),
+        "stage_task": _clinical_task(state),
         "review_requirements": state.get("workflow_state", {}).get("repair_ticket"),
         "patient_context": clinical_context(state),
         "followup_rule": FOLLOWUP_RULE + TREATMENT_RULE,
@@ -362,8 +370,8 @@ async def herb_agent(state: dict) -> dict:
                  "确实存在相关草药过敏、配伍冲突或来源错误时必须写problems并revise/rejected；不能为展示处方而忽略真实风险。"
                  if state.get("analysis_only") or state.get("preliminary_analysis")
                  else "独立审查候选药材与当前画像、配伍和剂量证据。未知药物相互作用必须标记人工复核。"),
-        "candidate": plan, "profile_summary": state.get("profile", {}),
-        "stage_task": state.get("stage_task"),
+        "candidate": plan,
+        "stage_task": _clinical_task(state),
         "review_requirements": state.get("workflow_state", {}).get("repair_ticket"),
         "patient_context": clinical_context(state),
         "followup_rule": FOLLOWUP_RULE + TREATMENT_RULE,

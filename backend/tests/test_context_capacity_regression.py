@@ -187,3 +187,84 @@ def test_herb_batch_fits_without_trimming_risk_or_dose(monkeypatch):
         model.invocation.reset(token)
     assert run.output["status"] == "revise" and len(run.visible) == 8
     assert ctx.calls[-1]["budget"]["capacity_final_round"]
+
+
+@pytest.mark.parametrize("select_tool", [True, False])
+def test_oversized_first_request_splits_contracts_without_skipping_validation(monkeypatch, select_tool):
+    class Report(BaseModel):
+        status: str = Field(description="FINAL-CONTRACT" + "x" * 3650)
+
+    task = "本轮原文和来源" + "y" * 3500
+    monkeypatch.setenv("QIWEN_MODEL_FORMULA_CONTEXT_LIMIT", "10000")
+    monkeypatch.setenv("QIWEN_MODEL_FORMULA_OUTPUT_RESERVE", "512")
+    requests = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        system, user = [item["content"] for item in body["messages"]]
+        conversation = json.loads(user)["conversation"]
+        assert conversation[0]["content"] == task
+        assert estimate({"messages": body["messages"], "tools": []}) <= 8976
+        if len(requests) == 1:
+            assert "FINAL-CONTRACT" not in system and "read_source" in system
+            assert "parameters" in system and "返回契约" in system
+            calls = [{"name": "read_source", "arguments": {}}] if select_tool else []
+            return output(json.dumps({"tool_calls": calls}))
+        assert "FINAL-CONTRACT" in system and "read_source" not in system
+        assert (conversation[-1]["role"] == "tool") == select_tool
+        return output(json.dumps({"status": "completed"}))
+
+    configure(monkeypatch, handler)
+    ctx = model.InvocationContext(tool_protocol="json")
+    token = model.invocation.set(ctx)
+    try:
+        run = asyncio.run(run_agent_graph(name="首请求", role="formula", task=task, state={},
+            tools=[ToolSpec("read_source", "read", EmptyArgs, lambda *_: {"value": 1})],
+            output_schema=Report, mock_planner=lambda *_: None, max_steps=6))
+    finally:
+        model.invocation.reset(token)
+    assert run.output == {"status": "completed"} and len(run.observations) == int(select_tool)
+    assert ctx.calls[0]["budget"]["capacity_tool_selection"]
+    assert len(requests) == ctx.agent_decisions["formula"] == 2
+
+
+def test_clinical_handoff_keeps_decision_inputs_and_full_workflow_record():
+    from app.agents.multi import _clinical_task
+    task = {"purpose": "repair", "expert": "formula", "goal_text": "核对候选",
+            "issue_ids": ["issue"], "evidence_ids": ["source"]}
+    full = {**task, "dispatch_id": "workflow-only", "scope_sha256": "hash",
+            "handoff_context": {"original_query": "原文", "fact_ids": ["fact"]}}
+    snapshot = copy.deepcopy(full)
+    assert _clinical_task({"stage_task": full}) == task
+    assert full == snapshot
+
+
+@pytest.mark.parametrize("role", ["formula", "herb"])
+def test_clinical_task_keeps_patient_and_profile_once(monkeypatch, role):
+    from app.agents import multi
+    from app.context import clinical_context
+
+    state = {"message": "已补充一轮", "profile": {"allergies": ["合成过敏原"]},
+             "diagnosis": "合成鉴别条件" * 180, "stage_task": {
+                 "goal_text": "合成任务", "dispatch_id": "internal-dispatch",
+                 "handoff_context": {"original_query": "已补充一轮", "fact_ids": ["id"] * 256}}}
+    expected = clinical_context(state)
+
+    class Captured(Exception):
+        pass
+
+    async def inspect(**kwargs):
+        task = json.loads(kwargs["task"])
+        assert kwargs["state"] is state
+        assert task["patient_context"] == expected
+        assert kwargs["task"].count("合成过敏原") == 1
+        assert task["stage_task"] == {"goal_text": "合成任务"}
+        assert "internal-dispatch" not in kwargs["task"]
+        if role == "formula":
+            assert task["diagnosis"] == state["diagnosis"]
+        raise Captured()
+
+    monkeypatch.setattr(multi, "run_agent_graph", inspect)
+    with pytest.raises(Captured):
+        asyncio.run((multi.formula_agent if role == "formula" else multi.herb_agent)(state))
