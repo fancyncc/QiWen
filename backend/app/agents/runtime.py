@@ -499,26 +499,45 @@ async def run_agent_graph(
 
     async def decide(current: AgentState) -> dict:
         nonlocal limitation
-        # Only after a specialist has actually queried tools. Never fabricate
-        # a positive decision or recover an invalid clinical output as one.
-        eligible = (context and state.get("architecture_version") and state.get("identity_mode") == "clinical"
-                    and role in {"formula", "herb"} and not current["format_retries"]
-                    and current["step"] and any(o.get("tool") in registry for o in current["observations"]))
+        clinical_specialist = (context and state.get("architecture_version")
+                               and state.get("identity_mode") == "clinical" and role in {"formula", "herb"})
+        can_handoff = clinical_specialist and bool(state.get("agent_artifacts", {}).get("bianzheng"))
+        # Capacity recovery still requires actual tool observations. A provider
+        # outage may also occur on a specialist's first call, after assessment.
+        # Both paths produce an explicit absence of approval, never a plan.
+        eligible = (clinical_specialist and not current["format_retries"] and current["step"]
+                    and any(o.get("tool") in registry for o in current["observations"]))
         try:
-            if not eligible:
+            if not eligible and not can_handoff:
                 return await decide_once(current)
             remaining = context.budget.remaining()
             reserve = (model.role_config("synthesis").timeout + 2 * model.role_config("reviewer").timeout
                        + (model.role_config("herb").timeout if role == "formula" else 0))
-            if model.MODEL_MODE == "mock" or remaining > reserve:
+            if model.MODEL_MODE == "mock" or remaining > reserve + model.role_config(role).timeout:
+                if can_handoff and model.MODEL_MODE != "mock":
+                    # Provider retries share this allowance. They cannot consume
+                    # the time protected for synthesis and independent review.
+                    async with asyncio.timeout(max(.001, context.budget.remaining() - reserve)):
+                        return await decide_once(current)
                 return await decide_once(current)
             limitation = "review_time_reserved"
         except ContextBudgetError:
             if not eligible:
                 raise
             limitation = "context_capacity"
+        except model.ModelServiceError as exc:
+            category = model.failure_details(exc)["category"]
+            if not (can_handoff
+                    and category in {"timeout", "connection", "upstream_unavailable", "rate_limited"}):
+                raise
+            limitation = "provider_" + category
+        except TimeoutError:
+            if not can_handoff:
+                raise
+            limitation = "review_time_reserved"
         context.check()
-        reason = "可用资料未能在本轮预算内核全，不能据此确认个人用药。"
+        reason = ("本阶段模型整理未完成，成功查询的资料已保留，但不能据此确认个人用药。"
+                  if limitation.startswith("provider_") else "可用资料未能在本轮预算内核全，不能据此确认个人用药。")
         limited = (dict(status="completed", plan=None, comparison=reason) if role == "formula" else
                    dict(status="rejected", clinical_review=reason))
         limited.update(information_gap="evidence", uncertainties=[reason])

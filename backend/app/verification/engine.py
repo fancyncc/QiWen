@@ -267,6 +267,7 @@ def _repair(state, data, package, attempt, blocking):
     raw_artifacts = {key: value for key, value in state.get("agent_artifacts", {}).items() if key in ORDER and ORDER.index(key) < ranking[target]}
     return {"workflow_state": data, "agent_artifacts": raw_artifacts, "safety_errors": [f["description"] for f in blocking],
         "safety_findings": [], "reviewer_approved": False, "response": "", "consultation_notes": [], "verification": {},
+        "partial_answer": bool(state.get("partial_answer")), "partial_source": None,
         "plan_candidate_id": data["candidate"]["candidate_id"] if data.get("candidate") else None,
         **({"treatment_plan": {"name": "等待重新比较来源", "herbs": []}, "herb_review": {}} if ranking[target] <= 1 else {})}
 
@@ -292,7 +293,7 @@ async def execute_review(state):
                 "errors": [], "warnings": ["本轮没有个人候选，不执行空药材清单配伍审批。"], "plan_hash": fingerprint(current.get("treatment_plan", {}))},
                 compatibility_check={"status": "not_checked", "personal_plan_approved": False, "dosage_status": "not_requested"}, safety_errors=[], reviewed_hash="")
         from . import partial
-        if partial.needed(current, data):
+        if current.get("partial_answer") or partial.needed(current, data):
             current.update(await partial.compose(current, data))
         if current.get("identity_mode") != "knowledge":
             current.update(workflow.finish(current))
@@ -378,15 +379,16 @@ async def execute_review(state):
         data["cursor"]["stage_status"] = "failed"
         publish_context(data)
         if (attempt is not None and attempt.execution_status == "running" and current.get("partial_answer")
-                and isinstance(exc, model.InvalidModelOutput)):
+                and isinstance(exc, (model.InvalidModelOutput, model.ModelServiceError))):
             # Preserve the failed attempt. A separate notice may be published,
             # never the invalid report, draft, candidate or specialist notes.
             from ..conversation_store import diagnostic
             from ..failure_trace import origin
             diagnostic(state["run_id"], "reviewer", "partial_review_failure",
-                       {"origin": origin(exc), "validation": exc.validation})
+                       {"origin": origin(exc), "validation": getattr(exc, "validation", {}),
+                        "failure": model.failure_details(exc)})
             current.update(intent_type="safety_rejected", response=RESTRICTED, consultation_notes=[],
-                           safety_errors=["有限答复审核结果无效"], workflow_state=data)
+                           safety_errors=["有限答复审核未完成"], workflow_state=data)
             return {**current, **finish_auxiliary(current, template_id="restricted_v1")}
         raise
     finally:

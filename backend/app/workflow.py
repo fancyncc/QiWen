@@ -86,6 +86,8 @@ class FlowState(TypedDict, total=False):
     analysis_only: bool
     manual_review_reasons: list[str]
     preliminary_analysis: bool
+    partial_answer: bool
+    partial_source: tuple[str, str] | None
     analysis_questions: list[str]
     safety_state: dict
     safety_state_version: int
@@ -166,7 +168,7 @@ def prepare(state: FlowState) -> FlowState:
         "search_required": False, "intent_type": "", "symptoms": [], "denied_symptoms": [],
         "profile_suggestions": [],
         "analysis_only": False, "manual_review_reasons": [],
-        "preliminary_analysis": False, "analysis_questions": [],
+        "preliminary_analysis": False, "analysis_questions": [], "partial_answer": False, "partial_source": None,
         "pending_inquiry": {}, "inquiry_observations": [], "clinical_input_ingested": False, "clinical_input_has_new_facts": False,
         "clinical_input_message_ids": [],
         "agent_stop": "", "agent_traces": {}, "agent_artifacts": {}, "herb_review": {},
