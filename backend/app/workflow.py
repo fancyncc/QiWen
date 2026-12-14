@@ -438,6 +438,10 @@ async def pre_safety(state: FlowState) -> FlowState:
         context = invocation.get()
         if context:
             context.check()
+        from .failure_trace import origin
+        from .conversation_store import diagnostic
+        diagnostic(state.get("run_id"), "pre_safety", "preflight_failure", {"origin": origin(exc),
+                   "validation": getattr(exc, "validation", {})})
         result = {"decision": "block", "risk_categories": ["preflight_unavailable"],
                   "reason": "预审超时、失败或结构无法校验", "required_questions": [], "failure": failure_details(exc)}
     analysis_only = bool(result.get("analysis_allowed") and identity_gate.get("analysis_allowed")
@@ -1024,8 +1028,6 @@ def herb_references(state: FlowState) -> list[dict]:
                     row[field] = "涉及用药内容，本轮省略。"
             rows.append(row)
             seen.add(name)
-            if len(rows) == 4:
-                return rows
     return rows
 
 
@@ -1037,6 +1039,9 @@ def herb_reference_text(row: dict) -> str:
 
 def public_safety_warnings(state: FlowState) -> list[str]:
     warnings = []
+    from .consultation_followup import answer_preferences
+    if answer_preferences(state).get("comparison_only"):
+        warnings.append("方药仅作知识对照。配伍规则未命中不代表安全，条目未载的禁忌及药物相互作用仍须医师或药师核查。")
     allergens = list(dict.fromkeys(f["entity"] for f in applicable_facts(state.get("safety_state", {}))
                                   if f["category"] == "allergy" and f["assertion"] == "present")) if state.get("safety_state") else []
     if allergens:
@@ -1061,6 +1066,9 @@ def final_consultation_notes(state: FlowState) -> list[dict]:
     if not state.get("consultation_notes"):
         return []
     reference = reference_prescription(state)
+    from .consultation_followup import answer_preferences, requested_formula
+    comparison = answer_preferences(state).get("comparison_only")
+    entry = requested_formula(state) if comparison else None
     artifact = state.get("agent_artifacts", {}).get("bianzheng", {})
     diagnosis = state.get("diagnosis", "现有信息不足以分析。")
     explanation = formula_explanation(state)
@@ -1076,7 +1084,7 @@ def final_consultation_notes(state: FlowState) -> list[dict]:
          "summary": artifact.get("summary") or state.get("diagnosis_summary") or diagnosis,
          "syndrome": artifact.get("syndrome", ""), "confidence": artifact.get("confidence"),
          "uncertainties": [item for item in artifact.get("uncertainties", state.get("analysis_questions", [])) if not contains_dosing(item)]},
-        {"expert": "方剂", "status": "处方参考·待复核" if reference else "选方待复核",
+        {"expert": "方剂", "status": "知识对照" if comparison else "处方参考·待复核" if reference else "选方待复核",
          "content": explanation or selection_advice(state, reference),
          "summary": explanation or selection_advice(state, reference),
          "prescription_advice": selection_advice(state, reference),
@@ -1085,9 +1093,9 @@ def final_consultation_notes(state: FlowState) -> list[dict]:
          "summary": herb_analysis or "尚未取得具体药物分析，个人适用性需医师核对。",
          "public_warnings": warnings, "warning": "；".join(warnings) if state.get("safety_errors") else ""},
     ]
-    evidence = ["本次已确认的症状与问诊记录：" + "、".join(state.get("symptoms", []))
+    evidence = ["本次自述症状：" + "、".join(state.get("symptoms", []))
                 + ("；明确否认：" + "、".join(state["denied_symptoms"]) if state.get("denied_symptoms") else ""),
-                "方剂出处：" + reference["source"] if reference else "方剂的来源及适用条件尚待核对。",
+                "方剂出处：" + (reference or entry)["source"] if reference or entry else "方剂的来源及适用条件尚待核对。",
                 "实际查询的药材条目：" + "、".join(row["name"] for row in herb_references(state))]
     for note, source in zip(notes, evidence):
         note.update(reasoning=note["summary"], evidence=source)
@@ -1113,12 +1121,22 @@ def finish(state: FlowState) -> FlowState:
             rendered.append("## 安全说明\n\n" + "\n".join("- " + item for item in public_safety_warnings(state)))
         response = "\n\n".join(rendered)
         return {"response": response}
+    if state.get("partial_answer"):
+        from .model import InvalidModelOutput
+        notes = state["consultation_notes"]
+        if contains_dosing(state["response"]) or contains_dosing(json.dumps(notes, ensure_ascii=False)):
+            raise InvalidModelOutput("Unverified dosing in limited answer")
+        return {"response": state["response"], "consultation_notes": notes}
     diagnosis = state.get("diagnosis", "资料不足。")
     if contains_dosing(diagnosis):
         return {"response": "辨证内容包含未经核对的用药信息，请由医师复核。", "consultation_notes": [],
                 "safety_errors": ["答复检查未通过：辨证包含剂量或用法"]}
     reference = reference_prescription(state)
-    lines = ["## 辨证结果", diagnosis, "", "## 处方建议", selection_advice(state, reference)]
+    from .consultation_followup import answer_preferences
+    comparison_only = answer_preferences(state).get("comparison_only")
+    if comparison_only and (reference or state.get("treatment_plan", {}).get("herbs")):
+        raise ValueError("Knowledge comparison cannot include a personal candidate")
+    lines = ["## 辨证结果", diagnosis, "", "## 方剂知识对照" if comparison_only else "## 处方建议", selection_advice(state, reference)]
     if reference:
         lines.extend(["", render_reference(reference)])
     else:
@@ -1127,6 +1145,11 @@ def finish(state: FlowState) -> FlowState:
     herb_analysis = herb_explanation(state) or (notes[2].get("summary", "") if len(notes) > 2 else "")
     if herb_analysis:
         lines.extend(["", "## 本草核对", herb_analysis])
+    if comparison_only and state.get("workflow_state"):
+        from .verification.package import comparison_rows
+        rows = [line for line, _ in comparison_rows(state["workflow_state"])]
+        if rows:
+            lines.extend(["" if herb_analysis else "## 本草核对", *rows])
     response = "\n".join(lines)
     # prescription_advice is constructed above from the reviewed structured plan,
     # never from model prose. Other note fields must remain dose-free.

@@ -16,7 +16,8 @@ from .db import connection, now
 
 
 def enabled():
-    return os.getenv("QIWEN_SUMMARY_ENABLED", "false").lower() == "true"
+    from .context_compaction import enabled as compaction_enabled
+    return compaction_enabled(2) and os.getenv("QIWEN_SUMMARY_ENABLED", "true").lower() == "true"
 
 
 def settings():
@@ -126,7 +127,10 @@ def schedule(db, run_id, thread_id, user_id, *, force=False):
     candidates = db.execute("SELECT message_seq,content FROM messages WHERE thread_id=? AND message_seq>? ORDER BY message_seq LIMIT 64", (thread_id, covered)).fetchall()
     rows, size = [], 0
     input_limit = max(1024, min(14000, int(os.getenv("QIWEN_MODEL_SUMMARY_CONTEXT_LIMIT", os.getenv("QIWEN_MODEL_CONTEXT_LIMIT", "32768"))) - 8192))
-    for row in candidates:
+    # Leave the exact recent tail outside the background job; long replies
+    # alone must not cause additional model calls on short chats.
+    eligible = candidates if force else candidates[:-max(4, settings()["recent"])]
+    for row in eligible:
         cost = len(row["content"].encode())
         if rows and size + cost > input_limit:
             break
@@ -323,6 +327,8 @@ def publish(task, data, changes):
                 if metadata.get("episode_id"):
                     episodes.add(metadata["episode_id"])
             subject_scope = next(iter(subjects)) if len(subjects) == 1 else "mixed"
+            if len(episodes) > 1:
+                subject_scope = "mixed"
             episode_id = next(iter(episodes)) if len(episodes) == 1 else None
             db.execute("INSERT INTO conversation_summary_items(item_version_id,item_id,thread_id,revision,topic_id,item_type,content,source_messages_json,fact_dependencies_json,speaker,validity_status,supersedes_item_version_id,created_at,subject_scope,episode_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (version_id, item_id, task["thread_id"], revision,
                 item.topic_id, item.type, item.content, canonical(item.source_message_ids), canonical([d.model_dump() for d in item.fact_dependencies]),

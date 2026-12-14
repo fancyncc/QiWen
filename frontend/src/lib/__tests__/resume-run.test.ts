@@ -29,6 +29,17 @@ describe("恢复后台问答", () => {
     expect(fetcher.mock.calls.every(([url]) => !url.includes("/api/chat"))).toBe(true);
   });
 
+  it("刷新后保留容量停止原因，不自动重发", async () => {
+    const events: ChatStreamEvent[] = [];
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      status: "failed", telemetry: { stop_reason: { code: "context_capacity" } },
+    }) });
+    vi.stubGlobal("fetch", fetcher);
+    await resumeChatRun("run", "thread", { onEvent: (event) => events.push(event) });
+    expect(events[0]).toMatchObject({ type: "token", content: expect.stringContaining("必要资料超出处理容量") });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["view_changed", "user_stop"])("%s 只在明确停止时取消后台任务", async (reason) => {
     const controller = new AbortController();
     const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "running", telemetry: {

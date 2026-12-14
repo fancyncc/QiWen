@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import Field
 
 from .. import model
+from .targets import addresses, evidence_keys
 from ..agents.runtime import ToolSpec, run_agent_graph, AgentLoopError
 from ..agents.results import ToolDenied
 from ..consultation.contracts import (Contract, SourceID, ID, Hash, ReviewPackage, ReviewModelOutput,
@@ -71,10 +72,12 @@ def review_projection(package):
     data["precheck_results"] = [{key: c[key] for key in ("code", "status", "reason_codes")} for c in data["precheck_results"]]
     if data["goal"]["completion_criteria"] == data["required_criteria"]:
         data["goal"]["completion_criteria"] = {"read": "package.required_criteria"}
+    if data["goal"]["answer_focus"][:1] == [data["original_query"]]:
+        data["goal"]["answer_focus"][0] = {"read": "package.original_query"}
     if data["draft"]["evidence_ids"] == [e["evidence_id"] for e in data["evidence"]]:
         data["draft"]["evidence_ids"] = {"read": "package.evidence (all)"}
     if data["candidate"]:
-        data["candidate"] = {key: data["candidate"][key] for key in ("candidate_id", "plan_sha256")}
+        data["candidate"] = {key: data["candidate"][key] for key in ("candidate_id", "revision", "plan_sha256")}
         data["candidate"]["plan"] = {"read": "formula artifact payload.candidate.plan via read_review_artifact"}
     for key in ("run_id", "answer_candidate_id", "scope_sha256", "content_sha256", "created_at", "supersedes_draft_id"):
         data["draft"].pop(key, None)
@@ -100,13 +103,14 @@ def review_projection(package):
     for fact in data["facts"]:
         fact.pop("logical_fact_id", None)
         fact.pop("version_no", None)
-    data["evidence"] = [{"selector": "E" + str(i + 1), "kind": e["kind"], "title": e["locator"]["title"]}
+    data["evidence"] = [{"evidence_id": "E" + str(i + 1), "kind": e["kind"], "title": e["locator"]["title"]}
                         for i, e in enumerate(data["evidence"])]
     columns = ["claim_id", "section_id", "start_char", "end_char", "kind", "fact_ids", "evidence_ids"]
-    data["draft"]["claims"] = {"columns": columns, "rows": [[c[key] for key in columns] for c in data["draft"]["claims"]],
-                                "artifact_refs": {"read": "package.draft.artifact_refs"}}
-    evidence_indexes = {e.evidence_id: i for i, e in enumerate(package.evidence)}
-    refs = {a.artifact_id: "A" + str(i + 1) for i, a in enumerate(package.artifacts)}
+    index = addresses(package)
+    evidence_indexes = {key: alias for alias, key in index["evidence"].items()}
+    fact_indexes = {key: alias for alias, key in index["fact"].items()}
+    data["draft"]["draft_id"] = "D1"
+    refs = {key: alias for alias, key in index["artifact"].items()}
     ref_values = {refs[a.artifact_id]: {"artifact_id": a.artifact_id, "revision": a.revision, "payload_sha256": a.payload_sha256}
                   for a in package.artifacts}
     for artifact in data["artifacts"]:
@@ -119,13 +123,27 @@ def review_projection(package):
                 return {"artifact_ref": refs[value["artifact_id"]]}
             return {name: reference_values(item, name) for name, item in value.items()}
         if isinstance(value, list):
+            if key and key.endswith("fact_ids"):
+                return [fact_indexes.get(item, item) for item in value]
             if key in {"evidence_ids", "formula_evidence_ids", "source_ids"}:
-                return [{"evidence_index": evidence_indexes[item]} if isinstance(item, str) and item in evidence_indexes else item for item in value]
+                return [evidence_indexes.get(item, item) if isinstance(item, str) else item for item in value]
             return [reference_values(item) for item in value]
+        if isinstance(value, str) and key == "fact_id":
+            return fact_indexes.get(value, value)
         if isinstance(value, str) and key in {"selected_formula_evidence_id", "formula_evidence_id"} and value in evidence_indexes:
-            return {"evidence_index": evidence_indexes[value]}
+            return evidence_indexes[value]
         return value
     data = reference_values(data)
+    claims = data["draft"]["claims"]
+    default = {"read": "package.draft.artifact_refs"}
+    if any(c["artifact_refs"] != default for c in claims):
+        columns.append("artifact_refs")
+        for c in claims:
+            c["artifact_refs"] = (list(ref_values) if c["artifact_refs"] == default
+                                  else [r["artifact_ref"] for r in c["artifact_refs"]])
+    data["draft"]["claims"] = {"columns": columns, "rows": [[c[key] for key in columns] for c in claims]}
+    if "artifact_refs" not in columns:
+        data["draft"]["claims"]["artifact_refs"] = default
     blocks, ids = {}, {}
     def tables(value):
         if isinstance(value, dict):
@@ -160,7 +178,7 @@ def review_projection(package):
     for artifact in package.artifacts:
         count(artifact.payload.model_dump())
     def intern(value):
-        if isinstance(value, str) and len(value.encode("utf-8")) >= 24 and counts[value] > 1:
+        if isinstance(value, str) and counts[value] > 1 and (counts[value]-1)*len(value.encode()) > 22*counts[value]+10:
             if value not in ids:
                 label = "T" + str(len(ids) + 1)
                 ids[value], blocks[label] = label, value
@@ -171,8 +189,23 @@ def review_projection(package):
             return [intern(item) for item in value]
         return value
     return {"package": intern(packed), "text_blocks": blocks, "artifact_refs": ref_values,
-            "instructions": "text_ref查text_blocks；read为包内路径；columns/rows为表；artifact_ref查artifact_refs；evidence_index从0开始。"
-                            "空值不代表正常。E序号仅供读证据，报告用返回的实际ID。须读全部产物并独立核验。"}
+            "instructions": "text_ref查text_blocks；read为包内路径；columns/rows为表；artifact_ref查artifact_refs。"
+                            "空值不代表正常。evidence_ids仅用本表E编号，禁用source_ids。须读全部产物并独立核验。"}
+
+
+def mandatory_criteria(package, state):
+    mandatory = {"scope_integrity", "answer_fidelity", "goal_completion", "cross_artifact_consistency"}
+    if state.get("identity_mode") == "clinical":
+        mandatory |= {"fact_fidelity", "clinical_consistency"}
+    if package.evidence:
+        mandatory.add("evidence_integrity")
+    if package.candidate or any(e.kind == "formula" for e in package.evidence):
+        mandatory.add("formula_provenance")
+    if package.candidate or any(e.kind == "herb" for e in package.evidence):
+        mandatory.add("herb_safety")
+    if package.candidate or package.draft.presentation_payload.prescription_reference:
+        mandatory.add("dosage_integrity")
+    return mandatory
 
 
 async def review(package: ReviewPackage, state, maximum_steps, maximum_tools):
@@ -190,7 +223,7 @@ async def review(package: ReviewPackage, state, maximum_steps, maximum_tools):
         return execute
     def read_evidence(args):
         allowed = {e.evidence_id: e for e in package.evidence}
-        selectors = {"E" + str(i + 1): e.evidence_id for i, e in enumerate(package.evidence)}
+        selectors = evidence_keys(package)
         selected_ids = [selectors.get(key, key) for key in args.evidence_ids]
         if not set(selected_ids) <= allowed.keys():
             raise ToolDenied("Evidence is not in this review package")
@@ -199,7 +232,12 @@ async def review(package: ReviewPackage, state, maximum_steps, maximum_tools):
         selected = [allowed[key] for key in selected_ids]
         with connection() as db:
             verify_structured_sources(db, selected)
-        return {"evidence": [e.model_dump() for e in selected]}
+        # The database and package retain hashes, ownership and observation
+        # IDs. The reviewer gets the exact excerpt and version, keyed by the
+        # same snapshot alias it uses for findings.
+        aliases = {identifier: alias for alias, identifier in selectors.items()}
+        return {"evidence": [dict(e.model_dump(exclude={"observation_id", "source_sha256", "excerpt_sha256"},
+                                              exclude_none=True), evidence_id=aliases[e.evidence_id]) for e in selected]}
     def read_artifacts(args):
         allowed = {a.artifact_id: a for a in package.artifacts}
         references = {a.artifact_id: "A" + str(i + 1) for i, a in enumerate(package.artifacts)}
@@ -210,14 +248,19 @@ async def review(package: ReviewPackage, state, maximum_steps, maximum_tools):
                 raise ToolDenied("Artifact version is not in this review package")
             selected.append({"artifact_ref": references[artifact.artifact_id], "expert": artifact.expert,
                              "payload": artifact.payload.model_dump()})
-            inspected.add(artifact.artifact_id)
-        def compact(value):
+        aliases = {key: alias for alias, key in evidence_keys(package).items()}
+        facts = {key: alias for alias, key in addresses(package)["fact"].items()}
+        def compact(value, field=None):
+            if isinstance(value, str) and field and field.endswith("fact_ids"):
+                return facts.get(value, value)
+            if isinstance(value, str) and field in {"evidence_ids", "formula_evidence_ids", "selected_formula_evidence_id", "formula_evidence_id"}:
+                return aliases.get(value, value)
             if isinstance(value, str) and value in shared_text:
                 return {"text_ref": shared_text[value]}
             if isinstance(value, dict):
                 if set(value) == {"artifact_id", "revision", "payload_sha256"} and value["artifact_id"] in references:
                     return {"artifact_ref": references[value["artifact_id"]]}
-                return {key: compact(item) for key, item in value.items() if item not in (None, "", [], {})}
+                return {key: compact(item, key) for key, item in value.items() if item not in (None, "", [], {})}
             if isinstance(value, list):
                 reference = package.draft.presentation_payload.prescription_reference
                 if value and reference and all(isinstance(item, dict) for item in value):
@@ -227,7 +270,7 @@ async def review(package: ReviewPackage, state, maximum_steps, maximum_tools):
                             and all(set(item) == set(keys) for item in value)
                             and value == [{key: herb[key] for key in keys} for herb in herbs]):
                         return {"read": "package.draft.presentation_payload.prescription_reference.herbs", "select_fields": keys}
-                rows = [compact(item) for item in value]
+                rows = [compact(item, field) for item in value]
                 if len(rows) >= 2 and all(isinstance(row, dict) and row.keys() == rows[0].keys() for row in rows):
                     columns = list(rows[0])
                     return {"columns": columns, "rows": [[row[key] for key in columns] for row in rows]}
@@ -252,7 +295,8 @@ async def review(package: ReviewPackage, state, maximum_steps, maximum_tools):
             claim = claims[key]
             section = sections[claim.section_id]
             rows.append({"claim_id": key, "position_valid": 0 <= claim.start_char < claim.end_char <= len(section.content),
-                         "references_visible": set(claim.evidence_ids) <= evidence,
+                         "references_visible": bool(claim.evidence_ids) and set(claim.evidence_ids) <= evidence,
+                         "facts_visible": bool(claim.fact_ids) and set(claim.fact_ids) <= {f.fact_id for f in package.facts},
                          "statement": section.content[claim.start_char:claim.end_char],
                          "semantic_support": "requires_independent_review"})
         return {"checks": rows}
@@ -284,13 +328,34 @@ async def review(package: ReviewPackage, state, maximum_steps, maximum_tools):
             "resolution_evidence": [FindingResolution(finding_id=f.finding_id, replacement_artifact_refs=refs,
                  evidence_ids=[], explanation="当前实际程序检查已不再出现同类问题，替代产物已重新执行并登记。").model_dump() for f in resolved],
             "question_proposals": []}}
-    task = {"goal": "审查问题、事实、来源、正文卡片。read_review_artifact读全部产物，按需读原文。逐项判required_criteria，不适用须解释，不覆盖程序风险。"
-                    "核方药出处、安全与剂量；允许受限。发现用实际ID/版本/JSON Pointer定责，禁止改写，旧问题须替代证据。"
-                    "pass无阻断/failed/unknown，其他判定须有发现。画像approve/reject及原proposal_hash，证候不当体质。",
+    task = {"goal": "read_review_artifact读全，按需查原文。逐项审required_criteria含问题、事实、方药出处剂量安全、正文卡片一致性。不适用须解释，不覆盖程序风险。"
+                    "目标D1草稿、A产物、F事实、E证据，revision无则null。field_path为对象内JSON指针，整体空串。处方卡仅D1下/presentation_payload/prescription_reference；产物内容在/payload。"
+                    "旧问题须替代证据。pass无阻断/failed/unknown。画像approve/reject及原proposal_hash，证候不当体质。",
             "input": projection}
+    if not package.draft.presentation_payload.prescription_reference:
+        task["goal"] = task["goal"].replace("处方卡仅D1下/presentation_payload/prescription_reference；",
+            "无处方卡。D1首节正文/sections/0/content，亦可/payload/sections/0/content，零基索引。")
+    if package.evidence:
+        task["goal"] += f"本次evidence_ids仅E1至E{len(package.evidence)}。禁用药材ID、来源编号、工具调用号。"
+    else:
+        task["goal"] += "本次证据表为空，evidence_ids只能为空，缺证据须报告。"
+    if any(f.origin == "deterministic" for f in package.open_findings):
+        task["goal"] += "本次precheck_results仍失败的程序问题不得列入resolved_finding_ids或resolution_evidence，必须保持阻断。"
+    task["goal"] += "F只定位单条事实，clinical_basis属于辨证产物A1。禁止跨对象拼接路径。"
+    if state.get("partial_answer"):
+        task["goal"] += ("以下项目禁止not_applicable，资料不足时按实际风险说明未能验证的内容："
+                         + ",".join(sorted(mandatory_criteria(package, state))) + "。")
+        task["goal"] += ("本次仅审核有限答复。完整核查所有产物与风险，区分未采纳的候选和实际发布的正文。"
+            "审核辨证依据、知识条目来源、证据缺口说明与安全提醒。不得放行个人用药、组成、剂量、用法或适用性保证。"
+            "不以开出处方为完成条件。D1仅草稿，方剂产物A2、本草产物A3。整体问题可用空路径。")
     result = await run_agent_graph(name="审核 Agent", role="reviewer", task=canonical({"input": task["input"]}), system_rules=task["goal"],
         state={**state, "stage_task": {}, "attachment_evidence": []}, tools=tools,
         output_schema=ReviewModelOutput, mock_planner=planner, max_steps=maximum_steps)
+    # Count only completed reads, including durable replay. A failed call may
+    # contain a valid prefix followed by an unauthorized item.
+    for observation in result.observations:
+        if observation.get("tool") == "read_review_artifact" and observation.get("status") == "success":
+            inspected.update(ref["artifact_id"] for ref in observation["arguments"]["artifact_refs"])
     if not {a.artifact_id for a in package.artifacts} <= inspected:
         raise model.InvalidModelOutput("Review did not inspect all specialist artifacts")
     if package.profile_update_proposal and (result.output.get("profile_proposal_decision") not in {"approve", "reject"}

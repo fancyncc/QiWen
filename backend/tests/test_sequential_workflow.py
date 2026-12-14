@@ -207,8 +207,12 @@ def test_missing_review_criteria_fails_closed(account, monkeypatch):
         value["criteria"] = value["criteria"][:1]
         return AgentRun(value, [], [])
     monkeypatch.setattr(agent, "review", incomplete)
-    assert chat(account).status_code == 503
+    response = chat(account)
+    assert response.status_code == 503
     row = one("SELECT id FROM chat_runs WHERE user_id=? ORDER BY created_at DESC LIMIT 1", (account[2],))
+    assert response.headers.get("X-Run-ID") == row["id"]
+    error = one("SELECT payload_json FROM conversation_diagnostics WHERE run_id=? AND kind='run_failure'", (row["id"],))
+    assert json.loads(error["payload_json"])["origin"][0]["function"] == "_apply_report"
     attempt = one("SELECT execution_status FROM review_attempts WHERE run_id=?", (row["id"],))
     assert attempt["execution_status"] == "invalid_output"
     assert one("SELECT COUNT(*) AS n FROM run_events WHERE run_id=? AND type='answer.final'", (row["id"],))["n"] == 0
@@ -410,13 +414,24 @@ def test_source_change_after_review_cannot_release_stale_candidate(account, monk
                 db.execute("UPDATE formulas SET indication=? WHERE name=?", (indication, name))
 
 
-def test_long_clinical_review_reads_all_artifacts_within_budget(account, monkeypatch):
+@pytest.mark.parametrize("defer_blocks,skip_cross_check", [(False, False), (True, False), (True, True)])
+def test_long_clinical_review_reads_all_artifacts_within_budget(account, monkeypatch, defer_blocks, skip_cross_check):
     from app.agents import multi
     from app.context_budget import budget_request
     from test_model import configure, output
 
     original_graph, original_review = multi.run_agent_graph, agent.review
     calls = []
+    if defer_blocks:
+        projection = agent.review_projection
+
+        def with_blocks(package):
+            data = projection(package)
+            for i in range(15):
+                data["text_blocks"][f"Z{i:02}"] = "合成审核记录" * 36 + f"尾标{i}"
+            return data
+
+        monkeypatch.setattr(agent, "review_projection", with_blocks)
 
     async def longer_assessment(**kwargs):
         result = await original_graph(**kwargs)
@@ -427,6 +442,9 @@ def test_long_clinical_review_reads_all_artifacts_within_budget(account, monkeyp
 
     async def compatible(package, state, maximum_steps, maximum_tools):
         expected = report(package).model_dump()
+        if skip_cross_check:
+            criterion = next(c for c in expected["criteria"] if c["criterion"] == "cross_artifact_consistency")
+            criterion["status"] = "not_applicable"
         def respond(request):
             body = json.loads(request.content)
             messages = body["messages"]
@@ -435,7 +453,13 @@ def test_long_clinical_review_reads_all_artifacts_within_budget(account, monkeyp
             if len(calls) == 1:
                 args = {"artifact_refs": [{"artifact_id": a.artifact_id, "revision": a.revision,
                                            "payload_sha256": a.payload_sha256} for a in package.artifacts]}
-                return output(json.dumps({"tool_calls": [{"name": "read_review_artifact", "arguments": args}]}))
+                if defer_blocks:
+                    assert "尾标14" not in messages[1]["content"]
+                    assert all(a.artifact_id in messages[1]["content"] for a in package.artifacts)
+                return output(json.dumps({"tool_calls": [{"name": "read_review_artifact", "arguments": args}]}),
+                              usage={"prompt_tokens": 7800, "completion_tokens": 200} if defer_blocks else None)
+            if defer_blocks:
+                assert "尾标14" in messages[1]["content"]
             assert ("合成辨证依据与鉴别条件" * 9 + "。") * 12 in messages[1]["content"]
             return output(json.dumps(expected if "最后一次决策" in system else {"final": expected}))
         with monkeypatch.context() as local:
@@ -448,6 +472,11 @@ def test_long_clinical_review_reads_all_artifacts_within_budget(account, monkeyp
     monkeypatch.setattr(multi, "run_agent_graph", longer_assessment)
     monkeypatch.setattr(agent, "review", compatible)
     result = chat(account)
+    if skip_cross_check:
+        assert result.status_code == 503 and len(calls) == 2
+        assert one("SELECT COUNT(*) AS n FROM run_events WHERE run_id=? AND type='answer.final'",
+                   (result.headers["X-Run-ID"],))["n"] == 0
+        return
     failure = one("SELECT payload_json FROM conversation_diagnostics WHERE run_id IN (SELECT id FROM chat_runs WHERE user_id=?) AND kind='run_failure'", (account[2],))
     assert result.status_code == 200, (calls, str(json.loads(failure["payload_json"]).get("capacity", {})) if failure else {})
     assert result.json()["verification"]["main_chain_completed"]

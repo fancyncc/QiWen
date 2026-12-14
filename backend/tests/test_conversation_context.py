@@ -41,6 +41,19 @@ def test_default_self_and_immutable_sources(account):
     state = json.loads(saved["state"])
     assert state["subject"] == "self" and state["subject_confirmed"]
     versions = history(account[2], value["thread_id"])
+    from app.context_recovery import recover_history
+    first = recover_history(account[2], value["thread_id"], "self", "第一次怎么描述失眠")
+    assert first and all(r["details"] in "失眠三天，白天疲劳，不用查古籍" for r in first)
+    assert not recover_history(account[2], value["thread_id"], "other:父亲", "之前说过什么")
+    with pytest.raises(PermissionError):
+        recover_history("unauthorized", value["thread_id"], "self", "之前说过什么")
+    from app.context_recovery import recent_messages
+    active = {**summary_context(account, value["thread_id"]), "identity_previous": state,
+              "episode_id": state["episodes"]["self"]["id"], "source_message_id": one(
+                  "SELECT id FROM messages WHERE thread_id=? AND role='assistant'", (value["thread_id"],))["id"]}
+    assert [row["role"] for row in recent_messages(active, 8)] == ["user"]
+    assert not recent_messages({**active, "episode_id": "other"}, 8)
+    assert not recent_messages({**active, "safety_state": {"subject": "other:母亲"}}, 8)
     assert versions and all(v["source_message_id"] for v in versions)
     assert len({v["fact_version_id"] for v in versions}) == len(versions)
     assert all_rows("SELECT message_seq FROM messages WHERE thread_id=? ORDER BY message_seq", (value["thread_id"],)) == [{"message_seq": 1}, {"message_seq": 2}]

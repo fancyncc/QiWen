@@ -16,6 +16,7 @@ describe("RunEvidence", () => {
     vi.mocked(api.getRunEvidence).mockResolvedValue({
       timeline: [{ sequence: 1, type: "agent.observation", tool: "search_classics", status: "success", outcome: "success" }],
       stage_acceptances: [{ stage: "bianzheng", status: "insufficient_evidence" }],
+      model_calls: [{ context: { repacked: true, split: true, level: 2 } }],
       stop_reason: { code: "budget_exhausted" }, budget: { used: { model_requests: 3, tool_calls: 2 } },
     });
     render(<RunEvidence runId="owned-run" streaming={false} />);
@@ -24,6 +25,8 @@ describe("RunEvidence", () => {
     await waitFor(() => expect(screen.getByText("查询古籍：已返回结果")).toBeInTheDocument());
     expect(screen.getByText("辨证：证据不足")).toBeInTheDocument();
     expect(screen.getByText(/模型请求 3 次/)).toBeInTheDocument();
+    expect(screen.getByText(/已精简 1 次模型请求/)).toBeInTheDocument();
+    expect(screen.getByText(/已分步选择工具/)).toBeInTheDocument();
     expect(api.getRunEvidence).toHaveBeenCalledWith("owned-run");
   });
   it("加载失败可再次展开重试", async () => {

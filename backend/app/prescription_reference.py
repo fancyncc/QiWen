@@ -90,7 +90,10 @@ def reference_prescription(state: dict) -> dict | None:
     warnings.append("特殊人群与适用条件：已记录" + "、".join(dict.fromkeys(special)) + "，需结合这些资料核对候选的适用性。" if special
                     else "特殊人群：年龄、妊娠或哺乳、肝肾功能等适用条件需核对，不能直接套用一般人群资料。")
     warnings.append("配伍：未命中已收录的冲突规则，不等于所有配伍、相互作用及个人禁忌均已排除。")
-    warnings.append("剂量：文献参考范围与方案拟用量分列；文献范围不表示适合个人，具体每剂用量、每日剂数及疗程需医师确认。")
+    from .consultation_followup import answer_preferences
+    omit_dose = answer_preferences(state).get("omit_dose")
+    warnings.append("按本次要求不展示剂量。个人用药须由医师核对。" if omit_dose else
+                    "剂量：文献参考范围与方案拟用量分列；文献范围不表示适合个人，具体每剂用量、每日剂数及疗程需医师确认。")
     for row in rows:
         warning = dose_free(row["contraindications"] or "")
         warnings.append(row["name"] + "条目禁忌：" + (warning or "禁忌资料未完整核验，需医师核对。"))
@@ -100,13 +103,13 @@ def reference_prescription(state: dict) -> dict | None:
     rationale = state.get("formula_reasoning") or state.get("agent_artifacts", {}).get("formula", {}).get("comparison", "")
     return {"name": source["name"], "source": source["source"], "indication": dose_free(source["indication"]),
             "rationale": dose_free(rationale),
-            "herbs": [{**item, "dosage": item["dosage"] if item["verification_status"] == "verified"
+            "herbs": [{**item, "dosage": item["dosage"] if not omit_dose and item["verification_status"] == "verified"
                        else {"min": None, "max": None, "unit": item["dosage"]["unit"]},
                        "preparation": item["preparation"] if item["verification_status"] == "verified" else "",
-                       "reference_dose": literature_dose(item["name"]),
+                       "reference_dose": None if omit_dose else literature_dose(item["name"]),
                        "effect": dose_free(row["effects"] or ""), "cautions": dose_free(row["contraindications"] or "")}
                       for item, row in zip(checked["herbs"], rows)],
-            "dose_notice": CATALOG["notice"],
+            "dose_notice": "仅供知识对照，不提供个人用量。" if omit_dose else CATALOG["notice"],
             "uncertainties": list(dict.fromkeys(filter(None, map(dose_free, uncertainties)))),
             "safety_warnings": list(dict.fromkeys(filter(None, map(dose_free, warnings)))),
             "approved": False}

@@ -72,8 +72,18 @@ def start(state):
     row = one("SELECT source_message_id,source_files FROM chat_runs WHERE id=? AND user_id=?", (state["run_id"], state["user_id"]))
     if row is None:
         raise ValueError("Run must be registered before workflow execution")
-    goal = ConsultationGoal(goal_id=str(uuid4()), answer_focus=[state["message"][:300]],
-        allowed_result_kinds=["knowledge"] if state.get("identity_mode") == "knowledge" else ["clinical_analysis", "formula_reference"],
+    from ..consultation_followup import answer_preferences
+    preferences = answer_preferences(state) if state.get("identity_mode") == "clinical" else {}
+    focus = [state["message"][:300]]
+    if preferences.get("skip_classics"):
+        focus.append("用户要求不检索古籍，仍需核对实际方药来源及安全性。")
+    if preferences.get("omit_dose"):
+        focus.append("用户要求不展示剂量，仍须审核用药风险。")
+    if preferences.get("comparison_only"):
+        focus.append("方药仅作知识对照，禁止提出个人处方或确认适用性。")
+    goal = ConsultationGoal(goal_id=str(uuid4()), answer_focus=focus,
+        allowed_result_kinds=["knowledge"] if state.get("identity_mode") == "knowledge" else
+            ["clinical_analysis"] if preferences.get("comparison_only") else ["clinical_analysis", "formula_reference"],
         completion_criteria=CRITERIA)
     envelope = RunEnvelope(workflow_cursor=cursor, run_id=state["run_id"], thread_id=state["thread_id"], user_id=state["user_id"],
         source_message_id=row["source_message_id"], original_query=state["message"], selected_upload_ids=json.loads(row["source_files"]),

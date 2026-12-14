@@ -90,6 +90,11 @@ def run_scenarios(client, limit=None, modes=("fixed", "multi")) -> dict:
                         if step.get("required_context") or step.get("forbidden_context"):
                             assert contexts, "model_path_not_exercised"
                         assert not step.get("intents") or data.get("intent_type") in step["intents"], "next_action"
+                        if step.get("no_personal_plan"):
+                            from app.safety import contains_dosing
+                            assert (not data.get("prescription") and not data.get("message", {}).get("prescription")
+                                    and not data.get("flow", {}).get("prescription_reference")
+                                    and not contains_dosing(answer)), "no_personal_medication"
                         if step.get("subject"):
                             assert data.get("trace", {}).get("safety", {}).get("subject") == step["subject"], "patient_scope"
                         for term in step.get("required_text", []):

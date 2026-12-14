@@ -6,7 +6,7 @@ import re
 
 from .. import model
 from ..agents.runtime import run_agent_graph
-from ..agents.multi import BianzhengArtifact, FormulaArtifact, HerbReviewArtifact
+from ..agents.multi import BianzhengArtifact, FormulaArtifact, HerbReviewArtifact, _clinical_task
 from ..agents.tools import CLASSICS_TOOL, FORMULA_TOOL, HERB_TOOL, attachment_tools
 from ..classics import passage_excerpt
 
@@ -24,7 +24,7 @@ async def run(stage, state):
                 return {"tool": "search_classics", "arguments": {"query": question[:300]}}
             docs = [doc for item in observations for doc in item.get("result", {}).get("documents", [])]
             conclusion = ("你好，可以询问中医概念、古籍与方药知识。" if re.fullmatch(r"(?:你好|您好|嗨|谢谢|再见)[！!。，,.\s]*", question)
-                          else f"关于“{question}”：当前为Mock演示，" + ("以下列出实际取得的资料，尚未进行真实模型解释。" if docs else "本轮没有取得可引用的资料。"))
+                          else f"关于“{question}”：当前为Mock演示，" + ("以下列出实际取得的资料，尚未进行真实模型解释。" if docs else "本轮没有可引用的资料。"))
             if state.get("thread_history_records"):
                 conclusion = "以下列示本次载入的本会话历史报告，不代表当前症状或全部历史：\n" + "\n".join(
                     f'- 版本{r["version_no"]}：{r["details"]}（原消息 {r["source"]["message_id"]}）' for r in state["thread_history_records"])
@@ -64,13 +64,13 @@ async def run(stage, state):
                      "不相关的方剂或本草项明确不适用，不编造条目。必须真实完成当前专业阶段。"
                      "知识内容不含个人剂量或服药方法。辨证阶段conclusion直接解释问题，syndrome_assessments为空、treatment_principle留空。"
                      "方剂阶段plan必须为null，本草approved仅表示知识核对无异议。",
-            "query": question, "stage_task": state["stage_task"], "prior_artifacts": prior,
+            "query": question, "stage_task": _clinical_task(state), "prior_artifacts": prior,
             "thread_history_records": state.get("thread_history_records", []),
             "history_rule": "历史资料仅当前会话，历史结论必须引用historical_fact_ids并区分报告、更正和当前性；不将历史症状当当前症状。",
             "review_requirements": state.get("workflow_state", {}).get("repair_ticket")}
     model.observe_input("knowledge_context", {"text": json.dumps(task, ensure_ascii=False)})
     result = await run_agent_graph(name={"bianzheng": "辨证 Agent", "formula": "方剂 Agent", "herb": "本草 Agent"}[stage],
-        role=stage, task=json.dumps(task, ensure_ascii=False), state=state, tools=tools, output_schema=schema,
+        role=stage, task=json.dumps(task, ensure_ascii=False, separators=(",", ":")), state=state, tools=tools, output_schema=schema,
         mock_planner=planner, max_steps=steps)
     artifact = result.output
     if artifact.get("status") in {"need_user_input", "clarify"} or stage == "formula" and artifact.get("plan") is not None:

@@ -19,6 +19,7 @@ from ..consultation.state import bundle, start, emit, publish_context
 from ..consultation.artifacts import active_artifacts, artifact_ref
 from ..consultation.evidence import register_evidence
 from . import agent
+from .targets import bind, evidence_keys
 from .precheck import inspect, finding
 from .package import freeze, build_package, artifact_manifest, evidence_manifest
 
@@ -94,7 +95,7 @@ def _release(state, data, package, attempt, *, main):
     permit_id = str(uuid4())
     decision = _decision(state, data, package, attempt, "release", permit_id=permit_id)
     reference = draft.presentation_payload.prescription_reference
-    personal = bool(main and state.get("compatibility_check", {}).get("personal_plan_approved")
+    personal = bool(main and reference and draft.candidate_id and state.get("compatibility_check", {}).get("personal_plan_approved")
                     and state.get("prescription_review", {}).get("approved") and not state.get("safety_errors"))
     status = ("awaiting_input" if draft.result_kind == "clarification" else "blocked_notice" if draft.result_kind == "risk_notice"
               else "limited" if main and (state.get("analysis_only") or state.get("preliminary_analysis")
@@ -137,61 +138,38 @@ def _release(state, data, package, attempt, *, main):
         "plan_candidate_id": permit.candidate_id, "acceptance_id": decision.acceptance_id, "release_permit_id": permit.permit_id}
 
 
-def _targets(package):
-    targets = {("scope", package.scope.scope_sha256): package.scope.model_dump(), ("draft", package.draft.draft_id): package.draft.model_dump()}
-    for kind, values, key in (("fact", package.facts, "fact_id"), ("evidence", package.evidence, "evidence_id"),
-                              ("artifact", package.artifacts, "artifact_id"), ("inquiry", package.pending_questions, "question_id")):
-        targets.update({(kind, getattr(item, key)): item.model_dump() for item in values})
-    if package.candidate:
-        targets[("candidate", package.candidate.candidate_id)] = package.candidate.model_dump()
-    return targets
-
-
 def _apply_report(state, data, package, attempt, report):
     if {c.criterion for c in report.criteria} != set(package.required_criteria):
-        raise model.InvalidModelOutput("Review omitted required criteria")
-    mandatory = {"scope_integrity", "answer_fidelity", "goal_completion", "cross_artifact_consistency"}
-    if state.get("identity_mode") == "clinical":
-        mandatory |= {"fact_fidelity", "clinical_consistency"}
-    if package.evidence:
-        mandatory.add("evidence_integrity")
-    if package.candidate or any(e.kind == "formula" for e in package.evidence):
-        mandatory.add("formula_provenance")
-    if package.candidate or any(e.kind == "herb" for e in package.evidence):
-        mandatory.add("herb_safety")
-    if package.candidate or package.draft.presentation_payload.prescription_reference:
-        mandatory.add("dosage_integrity")
-    if any(c.criterion in mandatory and c.status == "not_applicable" for c in report.criteria):
-        raise model.InvalidModelOutput("Required review criterion cannot be skipped")
-    targets = _targets(package)
-    facts, evidence = {f.fact_id for f in package.facts}, {e.evidence_id for e in package.evidence}
+        raise model.InvalidModelOutput("Review omitted required criteria", {"kind": "criteria_mismatch"})
+    mandatory = agent.mandatory_criteria(package, state)
+    skipped = [c.criterion for c in report.criteria if c.criterion in mandatory and c.status == "not_applicable"]
+    if skipped:
+        raise model.InvalidModelOutput("Required review criterion cannot be skipped",
+                                       {"kind": "mandatory_criterion_skipped", "criteria": skipped})
+    from ..conversation_store import diagnostic
+    proposals, mapping = bind(package, attempt, report)
+    # Stage the complete report, including resolutions, before persistence.
+    updated = copy.deepcopy(data["findings"])
+    dirty = set()
+    evidence = {e.evidence_id for e in package.evidence}
     current_program_codes = {f["code"] for f in data["findings"] if f["origin"] == "deterministic" and f["status"] == "open"}
-    for proposal in report.findings:
-        target = targets.get((proposal.target_kind, proposal.target_id))
-        if target is None or not set(proposal.fact_ids) <= facts or not set(proposal.evidence_ids) <= evidence:
-            raise model.InvalidModelOutput("Review finding references invisible material")
-        if proposal.target_revision is not None and target.get("revision") != proposal.target_revision:
-            raise model.InvalidModelOutput("Review finding references a different revision")
-        try:
-            for part in proposal.field_path.split("/")[1:]:
-                part = part.replace("~1", "/").replace("~0", "~")
-                target = target[int(part)] if isinstance(target, list) else target[part]
-        except (ValueError, IndexError, KeyError, TypeError):
-            raise model.InvalidModelOutput("Review finding has an invalid field path") from None
-        old = next((f for f in data["findings"] if f["status"] == "open" and (f["code"], f["target_id"], f["field_path"]) ==
+    for proposal in proposals:
+        old = next((f for f in updated if f["status"] == "open" and (f["code"], f["target_id"], f["field_path"]) ==
                     (proposal.code, proposal.target_id, proposal.field_path)), None)
         if old:
             old["last_seen_attempt_id"] = attempt.review_attempt_id
             old["first_seen_attempt_id"] = old["first_seen_attempt_id"] or attempt.review_attempt_id
-            store.save_finding(ReviewFinding.model_validate(old))
+            dirty.add(old["finding_id"])
         else:
             item = finding(proposal, state, attempt.review_attempt_id)
             if item.target_kind == "artifact":
                 item.responsible_stage = next(a.expert for a in package.artifacts if a.artifact_id == item.target_id)
-            store.save_finding(item)
-            data["findings"].append(item.model_dump())
+            dirty.add(item.finding_id)
+            updated.append(item.model_dump())
     prior = {f.finding_id: f for f in package.open_findings}
+    keys = evidence_keys(package)
     for resolution in report.resolution_evidence:
+        resolution = resolution.model_copy(update={"evidence_ids": [keys.get(k, k) for k in resolution.evidence_ids]})
         old = prior.get(resolution.finding_id)
         if old is None or not resolution.explanation.strip():
             raise model.InvalidModelOutput("Unknown finding resolution")
@@ -204,21 +182,28 @@ def _apply_report(state, data, package, attempt, report):
             raise model.InvalidModelOutput("Resolution requires actual replacement evidence")
         if old.target_kind == "artifact" and old.target_id in active_refs:
             raise model.InvalidModelOutput("The rejected artifact has not been replaced")
-        item = next(f for f in data["findings"] if f["finding_id"] == old.finding_id)
+        item = next(f for f in updated if f["finding_id"] == old.finding_id)
         item.update(status="resolved", resolved_by_attempt_id=attempt.review_attempt_id, resolution=resolution.model_dump(), last_seen_attempt_id=attempt.review_attempt_id)
-        store.save_finding(ReviewFinding.model_validate(item))
-    if len(data["findings"]) > 50:
+        dirty.add(item["finding_id"])
+    if len(updated) > 50:
         raise model.InvalidModelOutput("Review finding capacity exceeded")
-    blocking = [f for f in data["findings"] if f["blocks_release"] and f["status"] != "resolved"]
+    blocking = [f for f in updated if f["blocks_release"] and f["status"] != "resolved"]
     if report.verdict == "pass" and blocking:
         raise model.InvalidModelOutput("Review pass conflicts with unresolved blocking findings")
+    changes = [ReviewFinding.model_validate(f) for f in updated if f["finding_id"] in dirty]
+    diagnostic(package.run_id, "reviewer", "review_target_mapping", mapping)
+    for item in changes:
+        store.save_finding(item)
+    data["findings"] = updated
     return blocking
 
 
 def _repair(state, data, package, attempt, blocking):
     context = model.invocation.get()
     if any(f["responsible_stage"] == "workflow" or f["repairability"] == "nonrepairable" for f in blocking):
-        raise StageRejected({"stage": "reviewer", "status": "rejected", "blocking": True, "reasons": ["scope_changed"]})
+        # A validated blocking finding with no repair route requires the
+        # restricted template. Actual scope violations still fail validation.
+        return None
     if data["cursor"]["repair_round"] >= data["limits"]["repair_rounds"]:
         return None
     ranking = {"bianzheng": 0, "formula": 1, "herb": 2, "synthesis": 3}
@@ -228,6 +213,13 @@ def _repair(state, data, package, attempt, blocking):
     if any(f["code"] in {"known_allergy", "compatibility_conflict", "known_special_risk", "composition_mismatch", "unsupported_selection",
                          "dose_source_missing", "dose_source_mismatch", "candidate_hash_mismatch"} for f in blocking):
         target = min([target, "formula"], key=ranking.get)
+    if state.get("partial_answer"):
+        roles = ("bianzheng", "formula", "herb", "synthesis")[ranking[target]:] + ("reviewer", "reviewer")
+        if (context.budget.remaining() <= sum(model.role_config(role).timeout for role in roles)
+                or context.budget.limits["model_requests"] - context.budget.used["model_requests"] < len(roles)):
+            from ..conversation_store import diagnostic
+            diagnostic(state["run_id"], "reviewer", "partial_repair_unavailable", {"target": target})
+            return None
     if ranking[target] <= 1:
         if context.budget.used["candidate_revisions"] >= context.budget.limits["candidate_revisions"]:
             return None
@@ -299,6 +291,9 @@ async def execute_review(state):
             current.update(prescription_review={"approved": False, "compatibility_status": "not_checked", "dosage_status": "unverified",
                 "errors": [], "warnings": ["本轮没有个人候选，不执行空药材清单配伍审批。"], "plan_hash": fingerprint(current.get("treatment_plan", {}))},
                 compatibility_check={"status": "not_checked", "personal_plan_approved": False, "dosage_status": "not_requested"}, safety_errors=[], reviewed_hash="")
+        from . import partial
+        if partial.needed(current, data):
+            current.update(await partial.compose(current, data))
         if current.get("identity_mode") != "knowledge":
             current.update(workflow.finish(current))
         else:
@@ -350,8 +345,10 @@ async def execute_review(state):
                 "elapsed_ms": round((time.monotonic() - started) * 1000)})
         if report.verdict == "pass":
             released = _release(current, data, package, attempt, main=True)
-            return {**{k: v for k, v in current.items() if k not in state or v != state[k]}, **released, "reviewer_approved": True,
-                    "reviewer_hash": fingerprint(current.get("treatment_plan", {}))}
+            limited = bool(current.get("partial_answer"))
+            return {**{k: v for k, v in current.items() if k not in state or v != state[k]}, **released,
+                    "reviewer_approved": not limited,
+                    "reviewer_hash": "" if limited else fingerprint(current.get("treatment_plan", {}))}
         if report.verdict == "revise" and blocking:
             repaired = _repair(current, data, package, attempt, blocking)
             if repaired:
@@ -380,6 +377,17 @@ async def execute_review(state):
                 "elapsed_ms": round((time.monotonic() - started) * 1000)})
         data["cursor"]["stage_status"] = "failed"
         publish_context(data)
+        if (attempt is not None and attempt.execution_status == "running" and current.get("partial_answer")
+                and isinstance(exc, model.InvalidModelOutput)):
+            # Preserve the failed attempt. A separate notice may be published,
+            # never the invalid report, draft, candidate or specialist notes.
+            from ..conversation_store import diagnostic
+            from ..failure_trace import origin
+            diagnostic(state["run_id"], "reviewer", "partial_review_failure",
+                       {"origin": origin(exc), "validation": exc.validation})
+            current.update(intent_type="safety_rejected", response=RESTRICTED, consultation_notes=[],
+                           safety_errors=["有限答复审核结果无效"], workflow_state=data)
+            return {**current, **finish_auxiliary(current, template_id="restricted_v1")}
         raise
     finally:
         model.current_node.reset(node_token)

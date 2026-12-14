@@ -32,7 +32,7 @@ export async function resumeChatRun(runId: string, threadId: string, opts: Strea
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]) };
       const response = await fetch(base, options);
       if (!response.ok) throw new Error("无法恢复问答进度，请刷新后重试。");
-      const run: { status: string; telemetry?: { events?: BackendStage[]; cancel_reason?: string;
+      const run: { status: string; telemetry?: { events?: BackendStage[]; cancel_reason?: string; stop_reason?: { code?: string };
         workflow_cursor?: { current_stage?: WorkflowProgress["current_stage"]; repair_round?: number; stage_status?: string } } } = await response.json();
       if (opts.signal?.aborted) return;
       if (run.telemetry?.workflow_cursor) {
@@ -59,7 +59,9 @@ export async function resumeChatRun(runId: string, threadId: string, opts: Strea
         return;
       }
       if (run.status === "cancelled" || run.status === "failed") {
-        emit({ type: "token", content: run.telemetry?.cancel_reason === "timeout"
+        emit({ type: "token", content: run.telemetry?.stop_reason?.code === "context_capacity"
+          ? "本轮必要资料超出处理容量，已停止生成。请保留当前会话以便核对资料。"
+          : run.telemetry?.cancel_reason === "timeout"
           ? "本轮运行超过 5 分钟，已停止，请稍后重试。" : "本轮已中断，请重新发送。" });
         emit({ type: "done", thread_id: threadId });
         return;

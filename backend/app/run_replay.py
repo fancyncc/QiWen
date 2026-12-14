@@ -78,13 +78,27 @@ def failure_summary(value):
             "resource": enum(value.get("resource"), {*DEFAULT_LIMITS, "duration"})}
 
 
+def compression_summary(call):
+    budget = mapping(call.get("budget"))
+    if not budget or not number(budget.get("input_bytes")):
+        return {}
+    coverage = mapping(budget.get("coverage"))
+    changed = any(coverage.get(k) for k in ("hidden_tools", "partial_tools", "reference_only"))
+    level = max(number(budget.get("clinical_level")) or 0, int(changed))
+    return {"context": {"bytes": number(budget.get("input_bytes")),
+                        "actual_tokens": number(call.get("input_tokens")),
+                        "level": level, "split": budget.get("capacity_tool_selection") is True,
+                        "repacked": bool(level or (number(budget.get("before")) or 0) >
+                                         (number(budget.get("estimated_input_tokens")) or 0))}}
+
+
 def model_summary(calls):
     roles = {"inquiry", "knowledge", "safety_preflight", "summary", "profile_extraction", "retrieval_evaluation",
              "query_rewrite", "bianzheng", "formula", "herb", "synthesis", "reviewer", "cross_encoder"}
     statuses = {"running", "success", "failed", "cancelled", "invalid_output", "budget_exhausted"}
     return [{"node": enum(call.get("node"), NODES), "role": enum(call.get("role"), roles),
              "status": enum(call.get("status"), statuses), "elapsed_ms": number(call.get("elapsed_ms")),
-             "failure": failure_summary(call.get("failure")),
+             "failure": failure_summary(call.get("failure")), **compression_summary(call),
              "attempts": [{"status": enum(attempt.get("status"), statuses), "failure": failure_summary(attempt.get("failure"))}
                           for attempt in call.get("attempts", [])]}
             for call in calls]

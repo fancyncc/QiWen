@@ -14,7 +14,8 @@ class SyndromeAssessment(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     assessment_id: str = Field(min_length=1, max_length=64)
     label: str = Field(min_length=1, max_length=200)
-    supporting_fact_ids: list[str] = Field(min_length=1, max_length=40)
+    supporting_fact_ids: list[str] = Field(min_length=1, max_length=40,
+        description="每个候选均必填，至少一个允许support的fact_id。只有反证或未知时不列该候选，改写入鉴别或不确定性。")
     opposing_fact_ids: list[str] = Field(default_factory=list, max_length=40)
     evidence_ids: list[str] = Field(default_factory=list, max_length=30)
     uncertainties: list[str] = Field(default_factory=list, max_length=20)
@@ -155,11 +156,14 @@ def herb_explanation(state: dict) -> str:
 
 def selection_advice(state: dict, reference: dict | None) -> str:
     explanation = formula_explanation(state)
+    from .consultation_followup import answer_preferences
+    if answer_preferences(state).get("comparison_only"):
+        return (explanation or "当前没有可核验的方剂资料。") + "\n\n仅作知识对照，未判断个人适用性。"
     if reference:
         return ("**参考方：" + reference["name"] + "**\n\n"
                 + (explanation or "方剂条目主治：" + reference.get("indication", "")
                    + "。仍需结合本次辨证确认适用条件。")
-                + "\n\n具体组成与用量依据见下方独立处方参考。")
+                + "\n\n具体组成、出处和限制见下方独立处方参考。")
     unresolved = state.get("safety_errors", [])
     from .safety import mentioned_herbs
     from .safety_context import applicable_facts

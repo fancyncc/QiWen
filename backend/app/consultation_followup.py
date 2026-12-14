@@ -307,8 +307,47 @@ def after_inquiry_schema(schema, *, role: str):
     return create_model(schema.__name__ + "Converged", __base__=schema, **fields)
 
 
+def requested_formula(state, observations=None):
+    """Only one explicitly named, successfully retrieved entry can be used."""
+    if observations is None:
+        from .model import invocation
+        context = invocation.get()
+        # Public traces may omit entire rows to fit the event size limit.
+        observations = (context.stage_observations.get("formula") if context else None)
+        if observations is None:
+            observations = state.get("agent_traces", {}).get("formula", [])
+    requests = [state.get("message", ""), *(a.get("answer", "") for a in scoped_answers(state))]
+    matches = {}
+    for observation in observations:
+        if observation.get("tool") != "search_formulas" or observation.get("status") != "success":
+            continue
+        for entry in observation.get("result", {}).get("formulas", []):
+            name = entry.get("name")
+            if name and any(name in text for text in requests):
+                if name in matches and matches[name] != entry:
+                    return None
+                matches[name] = entry
+    return next(iter(matches.values())) if len(matches) == 1 else None
+
+
+def answer_preferences(state: dict) -> dict:
+    """Carry explicit display/search preferences only across this patient's follow-ups."""
+    preferences = {}
+    for row in scoped_answers(state):
+        preferences.update(row.get("answer_preferences", {}))
+    text = state.get("message", "")
+    if re.search(r"(?:只|仅)(?:做|作|用于|要|是)?(?:方剂|方药)?(?:知识对照|知识核对|知识查询|知识了解)|不提供个人用药|不要个人处方", text):
+        preferences["comparison_only"] = True
+    for match in re.finditer(r"不用查古籍|不查古籍|不需要查文献|无需检索|请查古籍|请检索古籍|需要查古籍", text):
+        preferences["skip_classics"] = match[0].startswith(("不", "无"))
+    if re.search(r"(?:不要|不用|无需|不提供|别给|不需要|不含|不列)[^。！？；，\n]{0,12}(?:剂量|用量)", text):
+        preferences["omit_dose"] = True
+    return preferences
+
+
 def pending_inquiry(state: dict, artifact: dict, stage: str) -> dict:
     return {"pending_inquiry": {"stage": stage, "reason": artifact.get("followup_reason", ""),
+                                "answer_preferences": answer_preferences(state),
                                 "items": [{"question": item, "topics": sorted(topics(item)), "status": "unanswered"}
                                           for item in question_items(question_text(artifact))[:3]]}}
 
@@ -422,12 +461,14 @@ async def validate_followup(state: dict, artifact: dict, repair, *, assessment: 
     reason = convergence_reason(state, artifact)
     if finalize and reason:
         return await finalize_followup(state, artifact, finalize, reason, assessment=assessment)
+    missing_question = ("question" in artifact or "questions" in artifact) and needs_patient_answer(artifact) and not (
+        artifact.get("question", "").strip() or any(q.strip() for q in artifact.get("questions", [])))
     stalled = assessment and stalled_assessment(artifact)
     preference_error = assessment and unsupported_preference(artifact)
     analysis_missing = assessment and missing_preliminary_analysis(state, artifact)
-    if not repeated and not stalled and not preference_error and not analysis_missing:
+    if not repeated and not stalled and not preference_error and not analysis_missing and not missing_question:
         return artifact
-    if repeated and remaining and not preference_error and not analysis_missing:
+    if repeated and remaining and not preference_error and not analysis_missing and not missing_question:
         return {**artifact, **({"questions": remaining} if "questions" in artifact else {"question": "\n".join(remaining)})}
     feedback = (("上次产物把饮食偏好单独当作证候矛盾或反证，这超出了用户报告的症状事实。"
                  "请移除这个推断，保留用户原话及确已报告的怕冷、腹胀等症状，"
@@ -448,7 +489,15 @@ async def validate_followup(state: dict, artifact: dict, repair, *, assessment: 
                 "不能猜测、不代表个人处方或安全通过。确有新的必要问题时仅问尚未回答的具体项。\n"
                 "上一份产物：" + json.dumps(artifact, ensure_ascii=False) + "\n"
                 "用户回答释义：" + json.dumps(answer_readings(state), ensure_ascii=False))
+    if missing_question:
+        feedback = ("上一份产物要求用户补充资料却未写出问题。请重新判断实际缺口，保留所有已知风险和依据，"
+                    "在Schema规定的提问字段中写出一至三个必要且尚未回答的问题，不能只写原因。"
+                    "不得通过改为已完成来跳过必要追问。\n上一份产物：" + json.dumps(artifact, ensure_ascii=False))
     corrected = await repair(feedback)
+    if missing_question and (not needs_patient_answer(corrected) or not (
+            corrected.get("question", "").strip() or any(q.strip() for q in corrected.get("questions", [])))):
+        from .model import InvalidModelOutput
+        raise InvalidModelOutput("Missing question correction cannot bypass inquiry")
     remaining, repeated = repeated_questions(state, corrected)
     reason = convergence_reason(state, corrected)
     if finalize and reason:
@@ -483,7 +532,7 @@ async def finalize_followup(state: dict, artifact: dict, finalize, reason: str, 
 
     result = await finalize(
         "追问收束原因：" + reason + "。本轮不得继续返回常规追问，请根据用户事实和实际取得的来源重新生成完整阶段产物。"
-        "保留阴性、未知和未确认条件，不能把问句当作症状。辨证列支持、反证和鉴别范围；"
+        "保留阴性、未知和未确认条件，不能把问句当作症状。辨证须在conclusion首段明确说明已知事实提示的初步方向、支持、反证及局限，不能只在候选数组中分析或仅复述症状。证据不足时只解释能分析的范围，不硬定证型；"
         "方剂有依据时给出候选和具体组成，无依据时允许空候选并具体说明原因；本草核对已有条目和风险。"
         "不能因古籍未命中抹掉已有临床分析，剂量缺失只限制剂量；不得编造候选、来源或剂量，不声称个人用药安全通过。"
         "只完成受限分析，information_gap 填 optional 或 evidence，所有 question/questions 为空。\n"
@@ -498,6 +547,8 @@ async def finalize_followup(state: dict, artifact: dict, finalize, reason: str, 
         result = {**result, "conclusion": without_unsupported_preference(result.get("conclusion", "")),
                   "summary": without_unsupported_preference(result.get("summary", ""))}
     if assessment and (not result.get("conclusion", "").strip() or missing_preliminary_analysis(state, result)):
-        raise InvalidModelOutput("追问收束后缺少有依据的初步分析")
+        rule = "empty_conclusion" if not result.get("conclusion", "").strip() else "missing_preliminary_analysis"
+        raise InvalidModelOutput("追问收束后缺少有依据的初步分析", {
+            "kind": "semantic", "issues": [{"path": ["conclusion"], "type": rule}]})
     result = {**result, "followup_reason": "追问已收束：" + reason}
     return result

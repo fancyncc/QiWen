@@ -143,14 +143,17 @@ def test_multi_screenshot_facts_and_answer_memory_fit_native_and_final_requests(
     assert calls == ["native", "final"]
 
 
-@pytest.mark.parametrize("mode", ["fixed", "multi"])
-def test_api_repeated_optional_question_finishes_specialists_and_survives_reload(monkeypatch, mode):
+@pytest.mark.parametrize("mode,repair", [("fixed", False), ("multi", False), ("multi", True)])
+def test_api_repeated_optional_question_finishes_specialists_and_survives_reload(monkeypatch, mode, repair):
     question = "是否面色苍白？"
     original = multi.run_agent_graph
     generated = []
     async def complete(system, user, **kwargs):
         generated.append(kwargs["schema"].__name__)
         converged = kwargs["schema"].__name__.endswith("Converged")
+        if repair and converged and generated.count(generated[-1]) == 1:
+            raise model.InvalidModelOutput("test", {"kind": "schema", "issues": [
+                {"path": ["clinical_basis", 2], "type": "value_error", "rule": "missing_basis_reference"}]})
         artifact = ask("" if converged else question)
         artifact.update(status="completed" if converged else "need_user_input", summary="已有失眠疲劳支持初步分析。",
                         uncertainties=["舌脉未确认"], evidence_ids=[])
@@ -183,3 +186,5 @@ def test_api_repeated_optional_question_finishes_specialists_and_survives_reload
         history = client.get(f"/api/threads/{tid}/messages", headers=h).json()
         assert history[-1]["content"] == second["response"]
         assert any(name.endswith("Converged") for name in generated)
+        if repair:
+            assert sum(name.endswith("Converged") for name in generated) == 2

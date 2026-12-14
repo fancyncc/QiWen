@@ -49,6 +49,7 @@ def _candidate(state, data, assessment):
 
 
 def _payload(stage, state, data, raw, observations):
+    from ..consultation_followup import answer_preferences, requested_formula
     refs = {a.expert: artifact_ref(a) for a in active_artifacts(data)}
     if stage == "bianzheng":
         return BianzhengPayload(knowledge_answers=raw.get("knowledge_answers", []), historical_fact_ids=raw.get("historical_fact_ids", []), syndrome_assessments=raw.get("syndrome_assessments", []), constitution_assessments=raw.get("constitution_assessments", []),
@@ -63,34 +64,63 @@ def _payload(stage, state, data, raw, observations):
         candidate = _candidate(state, data, refs["bianzheng"])
         data["candidate"] = candidate.model_dump() if candidate else None
         comparison = raw.get("comparison", "")
-        return FormulaPayload(assessment_ref=refs["bianzheng"], comparison=comparison, compared_formulas=[FormulaComparisonItem(
-            formula_evidence_id=candidate.formula_evidence_ids[0], name=candidate.plan.name, supporting_fact_ids=[], opposing_fact_ids=[],
-            fit_explanation=comparison[:1000], unmet_conditions=raw.get("uncertainties", [])[:10])] if candidate else [],
+        compared = [FormulaComparisonItem(
+            formula_evidence_id=candidate.formula_evidence_ids[0], name=candidate.plan.name,
+            supporting_fact_ids=raw.get("supporting_fact_ids", []), opposing_fact_ids=raw.get("opposing_fact_ids", []),
+            fit_explanation=comparison[:1000], unmet_conditions=raw.get("uncertainties", [])[:10])] if candidate else []
+        if not candidate and answer_preferences(state).get("comparison_only"):
+            entry = requested_formula(state, observations)
+            if entry and entry["name"] in comparison:
+                ids = [e["evidence_id"] for e in data["evidence"] if e["kind"] == "formula"
+                       and e["source_id"] == entry["name"] and e["verification_status"] == "source_verified"]
+                if len(ids) == 1:
+                    compared.append(FormulaComparisonItem(formula_evidence_id=ids[0], name=entry["name"],
+                        supporting_fact_ids=[], opposing_fact_ids=[], fit_explanation=comparison[:1000],
+                        unmet_conditions=raw.get("uncertainties", [])[:10]))
+        return FormulaPayload(assessment_ref=refs["bianzheng"], comparison=comparison, compared_formulas=compared,
             selected_formula_evidence_id=candidate.formula_evidence_ids[0] if candidate else None,
             selection_reason=comparison[:1500], unmet_conditions=raw.get("uncertainties", [])[:10], candidate=candidate)
     plan = state.get("treatment_plan", {})
     candidate = data.get("candidate")
     successful = [o for o in observations if o.get("status") == "success"]
-    compatibility = next((o for o in reversed(successful) if o.get("tool") == "check_herb_compatibility"), None)
-    risk = next((o for o in reversed(successful) if o.get("tool") == "check_user_risks"), None)
-    compat_failed = bool(compatibility and compatibility.get("result", {}).get("violations"))
-    risk_failed = bool(risk and any(risk.get("result", {}).get(k) for k in ("allergy_risks", "special_risks", "uncovered_allergens")))
-    def check(observation, failed, codes):
-        return CheckResult(status="not_applicable" if not plan.get("herbs") else "failed" if failed else "passed" if observation else "unknown",
-            finding_codes=codes if failed else [], evidence_ids=[], observation_ids=[observation["observation_id"]] if observation else [])
+    def check(tool, fields, code):
+        observations = [o for o in successful if o.get("tool") == tool]
+        # A source comparison can have a full compatibility check without
+        # becoming a patient-specific prescription or an approval.
+        scope = items if tool == "check_herb_compatibility" else plan.get("herbs", [])
+        herbs = {item["name"] for item in scope}
+        failed = any(o["result"].get(k) for o in observations for k in fields)
+        complete = any(herbs == set(o.get("arguments", {}).get("herbs", []))
+                       and (tool != "check_herb_compatibility" or o["result"].get("status") == "passed")
+                       for o in observations)
+        return CheckResult(status="failed" if failed else "not_applicable" if not herbs or (
+            not observations and not plan.get("herbs")) else "passed" if complete else "unknown",
+            finding_codes=[code] if failed else [], evidence_ids=[],
+            observation_ids=list(dict.fromkeys(o["observation_id"] for o in observations)))
     lookups = {o["result"]["name"]: o["result"] for o in successful if o.get("tool") == "lookup_herb" and o.get("result", {}).get("found")}
     checks = []
-    for item in plan.get("herbs", []):
+    items = plan.get("herbs", [])
+    if not items and not candidate and answer_preferences(state).get("comparison_only"):
+        entry = requested_formula(state)
+        if entry:
+            items = [dict(item, verification_status="not_requested") for item in entry["herbs"]]
+    for item in items:
         lookup = lookups.get(item["name"])
         evidence = [e["evidence_id"] for e in data["evidence"] if e["kind"] == "herb" and e["source_id"] == item["name"]]
         checks.append(HerbCheckItem(herb_id=item["herb_id"], name=item["name"], identity_status="passed" if lookup and lookup.get("herb_id") == item["herb_id"] else "unknown",
             preparation_status="unknown", dosage_status=item.get("verification_status", "unverified"), evidence_ids=evidence,
-            effect_explanation=lookup.get("effects", "") if lookup else "", risk_notes=[]))
+            effect_explanation=lookup.get("effects", "") if lookup else "",
+            risk_notes=[lookup["contraindications"]] if lookup and lookup.get("contraindications") else []))
+    recommendation = {"approved": "no_objection", "revise": "revise_candidate", "rejected": "revise_candidate",
+                      "clarify": "need_patient_input"}.get(raw["status"], "insufficient_evidence")
+    if not candidate and recommendation == "no_objection" and state.get("identity_mode") == "clinical":
+        recommendation = "insufficient_evidence"
     return HerbPayload(formula_ref=refs["formula"], candidate_id=candidate["candidate_id"] if candidate else None,
         candidate_sha256=candidate["plan_sha256"] if candidate else None,
-        recommendation={"approved": "no_objection", "revise": "revise_candidate", "rejected": "revise_candidate", "clarify": "need_patient_input"}.get(raw["status"], "insufficient_evidence"),
+        recommendation=recommendation,
         clinical_review=raw.get("clinical_review", ""), herb_checks=checks,
-        compatibility=check(compatibility, compat_failed, ["compatibility_conflict"]), patient_risk=check(risk, risk_failed, ["known_special_risk"]),
+        compatibility=check("check_herb_compatibility", ("violations",), "compatibility_conflict"),
+        patient_risk=check("check_user_risks", ("allergy_risks", "special_risks", "uncovered_allergens"), "known_special_risk"),
         problems=raw.get("problems", []), required_actions=raw.get("required_actions", []))
 
 
@@ -122,7 +152,8 @@ async def execute_expert(state, stage, specialist):
         artifact = ExpertArtifact(artifact_id=str(uuid4()), run_id=state["run_id"], task_id=task.task_id, expert=stage,
             revision=prior["revision"] + 1 if prior else 1, supersedes_artifact_id=prior["artifact_id"] if prior else None,
             scope_sha256=data["scope"]["scope_sha256"], input_artifact_refs=task.input_artifact_refs,
-            artifact_status="need_user_input" if paused else "insufficient_evidence" if receipt["status"] == "insufficient_evidence" else "completed",
+            artifact_status="need_user_input" if paused else "insufficient_evidence" if (
+                receipt["status"] == "insufficient_evidence" or raw.get("information_gap") == "evidence") else "completed",
             information_gap=raw.get("information_gap", "none"), question_ids=[], uncertainties=raw.get("uncertainties", []),
             evidence_ids=raw.get("evidence_ids", []), payload=payload, payload_sha256=digest(payload), acceptance_receipt_id=receipt_id,
             lifecycle="active", created_at=now())

@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .config import API_BASE, API_KEY, MODEL_MODE, MODEL_NAME, TOOL_PROTOCOL
 from .prescription import CandidatePlan
 from .run_budget import RunBudget, RunBudgetExceeded
+from .failure_trace import contract, observe_response
 
 ROLES = ("inquiry", "knowledge", "safety_preflight", "summary", "profile_extraction", "retrieval_evaluation",
          "query_rewrite", "bianzheng", "formula", "herb", "synthesis", "reviewer")
@@ -80,7 +81,10 @@ class InvocationContext:
     acceptances: list[dict] = field(default_factory=list)
     stage_artifacts: dict = field(default_factory=dict, repr=False)
     stage_observations: dict = field(default_factory=dict, repr=False)
+    stage_limits: dict = field(default_factory=dict, repr=False)
     stage_visible: dict = field(default_factory=dict, repr=False)
+    # Private, invocation-scoped only. Never add message bodies to telemetry.
+    measured_requests: dict = field(default_factory=dict, repr=False)
     stage_sources: dict = field(default_factory=dict, repr=False)
     tool_operations: dict = field(default_factory=dict, repr=False)
     tool_contracts: dict = field(default_factory=dict, repr=False)
@@ -144,15 +148,27 @@ def validation_summary(exc: Exception, schema: type[BaseModel] | None) -> dict:
                 collect(child)
 
     collect(schema.model_json_schema())
-    issues = [{"path": [part if isinstance(part, int) or part in fields else "unknown_field" for part in error["loc"]],
-               "type": error["type"],
-               **({"rule": "missing_basis_reference"} if error.get("msg") == "Value error, Assessment statement requires actual references" else {})}
-              for error in exc.errors(include_input=False, include_context=False, include_url=False)[:8]]
+    issues = []
+    for error in exc.errors(include_input=False, include_url=False)[:8]:
+        issue = {"path": [part if isinstance(part, int) or part in fields else "unknown_field" for part in error["loc"]],
+                 "type": error["type"]}
+        if error.get("msg") == "Value error, Assessment statement requires actual references":
+            issue["rule"] = "missing_basis_reference"
+        if error["type"] == "too_long":
+            # Never serialize arbitrary Pydantic context: it can contain raw input.
+            ctx = error.get("ctx") or {}
+            issue.update({k: ctx[k] for k in ("max_length", "actual_length") if type(ctx.get(k)) is int})
+        issues.append(issue)
     return {"kind": "json" if any(issue["type"] == "json_invalid" for issue in issues) else "schema", "issues": issues}
 
 
 def validation_feedback(validation):
     feedback = "校验失败位置与规则：" + json.dumps(validation, ensure_ascii=False, separators=(",", ":"))
+    if any(issue.get("type") == "too_long" for issue in validation.get("issues", [])):
+        feedback += "逐项核对数组上限，合并同类未知项并在说明中保留完整含义。不得删去风险、反证或必要来源，不得原样重复超长数组。"
+    if any(issue.get("path", [])[:1] == ["syndrome_assessments"]
+           and issue["path"][-1] == "supporting_fact_ids" for issue in validation.get("issues", [])):
+        feedback += "每个辨证候选必须有至少一个允许support的事实ID。无正面依据的候选只能作为鉴别或不确定性说明，禁止补造ID。"
     if any(issue.get("rule") == "missing_basis_reference" for issue in validation.get("issues", [])):
         feedback += "。clinical_basis每条必须引用实际提供的事实或文献ID。没有可引用依据时删除该条目，clinical_basis可为[]；不得编造ID、放宽证据要求或把资料不足写成已完成判断。"
     return feedback
@@ -247,6 +263,22 @@ class JSONObject(BaseModel):
     model_config = ConfigDict(extra="allow", strict=True)
 
 
+def record_wire_budget(record, payload):
+    """Audit the complete serialized payload separately from the model window.
+
+    The transport envelope is covered by the protocol reserve. Never add the
+    full wire estimate to the already counted messages and tools.
+    """
+    from .context_compaction import RequestMeter, encode
+    from .context import ContextBudgetError
+    budget = record["budget"]
+    estimate, unit = RequestMeter(record["role"]).measure(payload)
+    budget.update(wire_bytes=len(encode(payload).encode()), wire_estimate=estimate, wire_unit=unit)
+    if estimate + budget["output_reserve"] > budget["context_limit"]:
+        raise ContextBudgetError(details={"role": record["role"], "unit": unit,
+            "component": "wire", "required_input": estimate, "available_input": budget["context_limit"] - budget["output_reserve"]})
+
+
 async def acomplete(system: str, user: str, *, role: str = "inquiry", schema: type[BaseModel] | None = None, stream_output: bool = True):
     context = invocation.get()
     config = role_config(role)
@@ -262,6 +294,7 @@ async def acomplete(system: str, user: str, *, role: str = "inquiry", schema: ty
         url = API_BASE.rstrip("/")
         if not url.endswith("/chat/completions"):
             url += "/chat/completions"
+        record.update(contract(schema)[0])
         if schema:
             system += "\n只输出 JSON 对象，不要 Markdown。JSON Schema：" + json.dumps(schema_for_model(schema), ensure_ascii=False, separators=(",", ":"))
         payload = {"model": config.model, "temperature": 0.2,
@@ -272,6 +305,8 @@ async def acomplete(system: str, user: str, *, role: str = "inquiry", schema: ty
         streaming = bool(stream_output and context and context.emit and role in {"bianzheng", "formula"})
         if streaming:
             payload.update(stream=True, stream_options={"include_usage": True})
+        if role == "reviewer":
+            record_wire_budget(record, payload)
         emitted = False
         # Prompt + strict local validation also supports providers without response_format.
         async with httpx.AsyncClient(timeout=config.timeout) as client:
@@ -291,6 +326,7 @@ async def acomplete(system: str, user: str, *, role: str = "inquiry", schema: ty
                             response.raise_for_status()
                             if streaming and "text/event-stream" in response.headers.get("content-type", ""):
                                 chunks, usage, content_size = [], {}, 0
+                                finish_reason = None
                                 finished = False
                                 async for line in response.aiter_lines():
                                     if context:
@@ -313,13 +349,15 @@ async def acomplete(system: str, user: str, *, role: str = "inquiry", schema: ty
                                             context.emit("candidate.delta", {"channel": "plan_json" if schema else "body", "text": delta})
                                             emitted = True
                                         if choice.get("finish_reason"):
+                                            finish_reason = choice["finish_reason"]
                                             finished = True
                                 if not finished:
                                     raise httpx.ReadError("模型流提前结束")
-                                data = {"choices": [{"message": {"content": "".join(chunks)}}], "usage": usage}
+                                data = {"choices": [{"message": {"content": "".join(chunks)}, "finish_reason": finish_reason}], "usage": usage}
                             else:
                                 await response.aread()
                                 data = response.json()
+                    observe_response(record, data, schema)
                     usage = data.get("usage") or {}
                     for target, source in (("input_tokens", "prompt_tokens"), ("output_tokens", "completion_tokens")):
                         value = usage.get(source)
@@ -329,6 +367,10 @@ async def acomplete(system: str, user: str, *, role: str = "inquiry", schema: ty
                     if context:
                         context.budget.settle_model_request(reserved, usage)
                     content = data["choices"][0]["message"]["content"]
+                    if record.get("finish") in ("length", "content_filter"):
+                        entry["status"] = "invalid_output"
+                        record["validation"] = {"kind": record["finish"]}
+                        raise InvalidModelOutput("响应未正常结束", {"kind": record["finish"]})
                     if not isinstance(content, str) or not content.strip():
                         raise ValueError("模型返回空正文")
                     result = schema.model_validate_json(structured_content(content)).model_dump() if schema else content
@@ -336,6 +378,8 @@ async def acomplete(system: str, user: str, *, role: str = "inquiry", schema: ty
                         context.emit("candidate.delta", {"channel": "plan_json" if schema else "body", "text": content})
                     entry["status"] = "success"
                     record["status"] = "success"
+                    from .context_compaction import remember_usage
+                    remember_usage(context, role, config.model, payload, entry["input_tokens"])
                     return result
                 except asyncio.CancelledError:
                     entry["status"] = "cancelled"
@@ -399,6 +443,8 @@ async def achat_tools(messages: list[dict], tools: list[dict], *, role: str) -> 
                    "tools": tools, "tool_choice": "auto"}
         from .context_budget import budget_request
         payload["messages"], payload["max_tokens"], record["budget"] = budget_request(messages, tools, role)
+        if role == "reviewer":
+            record_wire_budget(record, payload)
         if context:
             from .context_budget import tool_views
             context.stage_visible[role] = tool_views(payload["messages"])
@@ -420,6 +466,7 @@ async def achat_tools(messages: list[dict], tools: list[dict], *, role: str) -> 
                         response = await client.post(url, headers={"Authorization": f"Bearer {API_KEY}"}, json=payload)
                         response.raise_for_status()
                     data = response.json()
+                    observe_response(record, data)
                     usage = data.get("usage") or {}
                     for target, source in (("input_tokens", "prompt_tokens"), ("output_tokens", "completion_tokens")):
                         value = usage.get(source)
@@ -430,6 +477,10 @@ async def achat_tools(messages: list[dict], tools: list[dict], *, role: str) -> 
                         context.budget.settle_model_request(reserved, usage)
                     message = data["choices"][0]["message"]
                     content = message.get("content") or ""
+                    if record.get("finish") in ("length", "content_filter"):
+                        entry["status"] = "invalid_output"
+                        record["validation"] = {"kind": record["finish"]}
+                        raise InvalidModelOutput("响应未正常结束", {"kind": record["finish"]})
                     if not isinstance(content, str):
                         raise ValueError("Invalid assistant content")
                     parsed_calls = []
@@ -448,6 +499,8 @@ async def achat_tools(messages: list[dict], tools: list[dict], *, role: str) -> 
                     if not parsed_calls and not content.strip():
                         raise ValueError("Model returned neither tool calls nor final content")
                     entry["status"] = record["status"] = "success"
+                    from .context_compaction import remember_usage
+                    remember_usage(context, role, config.model, payload, entry["input_tokens"])
                     return {"content": content, "tool_calls": parsed_calls}
                 except asyncio.CancelledError:
                     entry["status"] = "cancelled"
@@ -470,7 +523,8 @@ async def achat_tools(messages: list[dict], tools: list[dict], *, role: str) -> 
                     raise
                 except (ValueError, KeyError, IndexError, TypeError, json.JSONDecodeError):
                     entry["status"] = "invalid_output"
-                    raise RuntimeError("模型未返回有效的工具调用或正文") from None
+                    record["validation"] = {"kind": "native_structure"}
+                    raise InvalidModelOutput("模型未返回有效的工具调用或正文", {"kind": "native_structure"}) from None
     except asyncio.CancelledError:
         record["status"] = "cancelled"
         raise

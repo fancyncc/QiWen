@@ -557,7 +557,7 @@ class FindingProposal(Contract):
     target_kind: Literal["scope", "fact", "evidence", "artifact", "candidate", "draft", "inquiry"]
     target_id: SourceID
     target_revision: int | None = Field(ge=1)
-    field_path: str = Field(max_length=300, pattern=r"^(?:/.*)?$")
+    field_path: str = Field(max_length=300, pattern=r"^(?:/(?:[a-z][a-z0-9_]*|0|[1-9][0-9]*))*$")
     description: str = Field(min_length=1, max_length=1500)
     fact_ids: list[ID] = Field(max_length=20)
     evidence_ids: list[SourceID] = Field(max_length=20)

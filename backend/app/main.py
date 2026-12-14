@@ -823,7 +823,7 @@ async def chat(body: ChatRequest, request: Request, stream: bool = Query(False),
                     raise
             result = run.terminal or {}
             if result.get("error"):
-                raise HTTPException(503, result["error"])
+                raise HTTPException(503, result["error"], headers={"X-Run-ID": run.id})
             from .public_progress import result as public_result
             return public_result(result)
         finally:

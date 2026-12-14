@@ -92,7 +92,9 @@ export async function streamChat(req: ChatRequest, opts: StreamOptions): Promise
         stopTransport();
       } else if (run.status === "cancelled" || run.status === "failed") {
         terminalSeen = true;
-        emit({ type: "token", content: run.status === "cancelled"
+        emit({ type: "token", content: run.telemetry?.stop_reason?.code === "context_capacity"
+          ? "本轮必要资料超出处理容量，已停止生成。请保留当前会话以便核对资料。"
+          : run.status === "cancelled"
           ? "本轮已中断，未生成最终答复。请重新发送。"
           : "本轮处理失败，未生成最终答复。请稍后重试。" });
         emit({ type: "done", thread_id: run.thread_id ?? req.thread_id ?? "" });

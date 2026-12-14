@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .conversation_store import canonical, diagnostic, digest
+from .context import ContextBudgetError
 
 
 class Act(BaseModel):
@@ -58,7 +59,7 @@ async def plan(parsed, state):
             if any(i < 0 or i >= item.act_index for i in item.depends_on_act_indices) or item.strategy != proposals[item.act_index].strategy:
                 raise model.InvalidModelOutput("Planner changed an execution boundary")
         return sorted(candidate, key=lambda p: p.act_index)
-    except (model.InvalidModelOutput, model.ModelServiceError, ValidationError) as exc:
+    except (model.InvalidModelOutput, model.ModelServiceError, ValidationError, ContextBudgetError) as exc:
         diagnostic(state["run_id"], "query_planner", "validated_rule_fallback", {"reason": type(exc).__name__})
         return proposals
 
@@ -96,7 +97,8 @@ def rule_parse(state):
                 continue
             if re.search(r"说错|更正|纠正|不是.{0,15}(?:而是|是)|实际(?:为|是)", value):
                 kind = "CORRECT_FACT"
-            elif re.search(r"以前|之前|上次|历史", value) and re.search(r"说|记录|情况|怎样|多久|时长|症状|病程", value):
+            elif (re.search(r"以前|之前|上次|历史", value) and re.search(r"说|原话|记录|情况|怎样|多久|时长|症状|病程", value)
+                  or re.search(r"第一次|最早|最初|刚才", value) and re.search(r"原话|说了什么|怎么描述|说过什么", value)):
                 kind = "ASK_HISTORY"
             elif symptom_report_question(value):
                 kind = "ANSWER_PENDING_QUESTION" if pending else "REPORT_SYMPTOM"
@@ -120,21 +122,33 @@ async def understand(state):
     prior = safety_store.load_state(state["user_id"], state["thread_id"])
     state = {**state, "identity_previous": prior}
     parsed = rule_parse(state)
-    from .db import all_rows
-    from .conversation_summary import context_items
     entry_context = {**state, "identity_mode": "knowledge" if all(a.type in {"ASK_KNOWLEDGE", "ASK_HISTORY"} for a in parsed.dialogue_acts) else "clinical"}
     from .safety_context import subject_of
     entry_context["safety_state"] = {"subject": subject_of(state["message"], prior.get("subject", "unknown"))}
-    relevant_summary = context_items(entry_context)
-    recent = all_rows("SELECT id,role,content FROM messages WHERE thread_id=? AND id<>? ORDER BY message_seq DESC LIMIT 8", (state["thread_id"], state["source_message_id"]))
+    subject = entry_context["safety_state"]["subject"]
+    entry_context["episode_id"] = prior.get("episodes", {}).get(subject, {}).get("id", "")
     if model.MODEL_MODE != "mock" and (len(parsed.dialogue_acts) > 1 or re.search(r"它|那个|刚才|说错|更正", state["message"])):
         try:
+            from .context_compaction import RequestMeter, compact_history
+            from .context_recovery import recent_messages
+            from .conversation_summary import context_items
+            new_episode = re.search(r"新的问题|新问题|新的不适|换个问题|另一个问题|重新开始问诊", state["message"])
+            relevant_summary = [] if new_episode else context_items(entry_context)
+            recent = [] if new_episode else recent_messages(entry_context, 16 if relevant_summary else 8)
+            pending = prior.get("clinical", {}).get(subject, {}).get("pending_question", "")
+            meter = RequestMeter("query_rewrite")
+            def rewrite_input(rows):
+                return canonical({"message": state["message"],
+                    "pending_question": pending if not new_episode and entry_context["identity_mode"] == "clinical" else "",
+                    "recent_messages": rows, "rule_result": parsed.model_dump(), "summary_background": relevant_summary})
+            recent, coverage = compact_history(recent, relevant_summary, meter,
+                lambda rows: meter.count({"prompt": rewrite_input(rows), "schema": model.schema_for_model(Understanding)}))
+            diagnostic(state.get("run_id"), "query_understanding", "history_coverage", coverage)
             value = await model.acomplete_json(
                 "将用户消息分成可并存语义动作：回答、更正、症状报告、知识问题、原会话历史查询。"
                 "引用输入原文的准确Unicode字符半开区间，不编造实体或事实，不判断后继Agent，不改变权限。"
                 "保留回答和更正，不因知识问题丢弃其他动作。仅使用给定Schema。",
-                canonical({"message": state["message"], "pending_question": prior.get("clinical", {}).get(prior.get("subject"), {}).get("pending_question", ""),
-                 "rule_result": parsed.model_dump(), "recent_messages": list(reversed(recent)), "summary_background": relevant_summary}), role="query_rewrite", schema=Understanding, stream_output=False)
+                rewrite_input(recent), role="query_rewrite", schema=Understanding, stream_output=False)
             candidate = Understanding.model_validate(value)
             if any(a.start_char >= a.end_char or a.end_char > len(state["message"]) for a in candidate.dialogue_acts):
                 raise model.InvalidModelOutput("Invalid query source span")
@@ -150,7 +164,7 @@ async def understand(state):
                                and a.start_char <= original.start_char and a.end_char >= original.end_char for a in candidate.dialogue_acts):
                         raise model.InvalidModelOutput("Understanding erased reported complaints")
             parsed = candidate
-        except (model.InvalidModelOutput, model.ModelServiceError, ValidationError) as exc:
+        except (model.InvalidModelOutput, model.ModelServiceError, ValidationError, ContextBudgetError) as exc:
             diagnostic(state["run_id"], "query_understanding", "validated_rule_fallback", {"reason": type(exc).__name__})
     mask = list(state["message"])
     knowledge = []
@@ -171,22 +185,8 @@ async def understand(state):
     register(state, tasks)
     historical = []
     if any(a.type == "ASK_HISTORY" for a in parsed.dialogue_acts):
-        from .conversation_store import history
-        records = history(state["user_id"], state["thread_id"])
-        mentioned = {r["payload"].get("symptom", r["payload"].get("entity", "")) for r in records
-                     if r["payload"].get("symptom", r["payload"].get("entity", ""))
-                     and r["payload"].get("symptom", r["payload"].get("entity", "")) in state["message"]}
-        records = [r for r in records if not mentioned or r["payload"].get("symptom", r["payload"].get("entity", "")) in mentioned]
-        for row in records[-12:]:
-            raw = row["payload"]
-            message = one("SELECT content FROM messages WHERE id=? AND thread_id=?", (row["source_message_id"], state["thread_id"]))
-            quote = raw.get("source", {}).get("quote", "")
-            if message and quote and quote in message["content"]:
-                historical.append({"id": row["fact_version_id"], "fact_version_id": row["fact_version_id"], "fact_id": row["fact_id"], "version_no": row["version_no"],
-                    "subject": raw.get("subject", "unknown"), "category": raw.get("category", "symptom"), "symptom": raw.get("symptom", raw.get("entity", "")),
-                    "assertion": raw.get("assertion", "uncertain"), "time_scope": "past", "details": quote,
-                    "source": {"kind": "message", "message_id": row["source_message_id"], "thread_id": state["thread_id"], "quote": quote,
-                               "start": message["content"].index(quote), "end": message["content"].index(quote)+len(quote), "collected_at": row["created_at"]}})
+        from .context_recovery import recover_history
+        historical = recover_history(state["user_id"], state["thread_id"], subject, state["message"])
     return {"query_understanding": parsed.model_dump(), "query_plan": tasks, "clinical_message": clinical,
             "knowledge_subqueries": knowledge, "source_message_id": state["source_message_id"], "thread_history_records": historical,
             "history_requested": any(a.type == "ASK_HISTORY" for a in parsed.dialogue_acts),

@@ -22,11 +22,16 @@ def prepare_stage(state, stage):
         raise AgentLoopError("Stage dispatch limit reached", "step_limit")
     refs = [artifact_ref(a) for a in active_artifacts(data)]
     ticket = data.get("repair_ticket")
+    # A retry of the same dispatch must recover its task. A subsequent
+    # authorized repair may have identical issues, input refs and evidence.
+    identity = [stage, "repair" if ticket else "initial", cursor.scope_sha256, [r.model_dump() for r in refs],
+                ticket["issue_ids"] if ticket else [], [e["source_sha256"] for e in data["evidence"]]]
+    if ticket:
+        identity.append(ticket["repair_ticket_id"])
+    key = digest(identity)
     from .. import model
     context = model.invocation.get()
     if context and context.recovering:
-        key = digest([stage, "repair" if ticket else "initial", cursor.scope_sha256, [r.model_dump() for r in refs],
-                      ticket["issue_ids"] if ticket else [], [e["source_sha256"] for e in data["evidence"]]])
         saved = one("SELECT * FROM consultation_tasks WHERE run_id=? AND dedup_key=?", (state["run_id"], key))
         cursor.stage_dispatch_count = one("SELECT COUNT(*) AS n FROM workflow_decisions WHERE run_id=? AND kind='stage_dispatch'", (state["run_id"],))["n"]
         if saved:
@@ -77,8 +82,7 @@ def prepare_stage(state, stage):
             evidence_ids=decision.evidence_ids, issue_ids=decision.issue_ids, expected_payload_type=stage + (".v2" if stage == "bianzheng" else ".v1"),
             tool_allowlist=tool_names, max_model_steps={"bianzheng": 6, "formula": 8, "herb": 12}[stage],
             status="running", created_at=now(), started_at=now(), finished_at=None)
-        store.save_task(task, digest([stage, task.purpose, cursor.scope_sha256, [r.model_dump() for r in refs], task.issue_ids,
-                                     [e["source_sha256"] for e in data["evidence"]]]))
+        store.save_task(task, key)
     invocation = StageInvocation(dispatch_id=dispatch_id, run_id=state["run_id"], stage=stage, stage_index=cursor.stage_index,
         decision_id=decision_id, scope_sha256=cursor.scope_sha256, expert_task_id=task.task_id if task else None,
         review_attempt_id=review_id, repair_round=cursor.repair_round, started_at=now())

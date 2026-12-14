@@ -13,6 +13,7 @@ from .db import connection, now, one
 from .model import InvocationContext, invocation
 from .workflow import run_flow
 from .run_budget import RunBudgetExceeded
+from .context import ContextBudgetError
 
 
 @dataclass
@@ -22,6 +23,7 @@ class Run:
     user_id: str
     mode: str
     context: InvocationContext = field(default_factory=InvocationContext)
+    turn: int | None = field(default=None, init=False)
     events: list[dict] = field(default_factory=list)
     queue: asyncio.Queue = field(default_factory=asyncio.Queue)
     task: asyncio.Task | None = None
@@ -131,7 +133,7 @@ class Run:
             self.phase, self.phase_started = phase, stamp
 
     def telemetry(self):
-        return {"run_id": self.id, "events": self.events, "model_calls": self.context.calls,
+        return {"run_id": self.id, "turn": self.turn, "events": self.events, "model_calls": self.context.calls,
                 "architecture_version": self.context.architecture_version, "workflow_cursor": self.context.workflow_cursor,
                 "context_usage": self.context.contexts,
                 "budget": self.context.budget.snapshot(), "stop_reason": self.stop_reason,
@@ -165,7 +167,6 @@ def result_reason(result: dict) -> dict:
 
 
 def error_reason(run: Run, exc: Exception) -> dict:
-    from .context import ContextBudgetError
     from .model import failure_details
     from .stage_acceptance import StageRejected
     if isinstance(exc, StageRejected):
@@ -197,6 +198,7 @@ def persist_stop(run: Run, status: str):
                          else "服务更新中断了本轮问答，请重新发送。" if run.cancel_reason in {"service_shutdown", "service_restart"}
                          else "已停止，本轮没有生成最终答复。") if status == "cancelled" else (
                              RunBudgetExceeded.public_message if run.stop_reason.get("code") == "budget_exhausted"
+                             else ContextBudgetError.public_message if run.stop_reason.get("code") == "context_capacity"
                              else "本轮阶段验收未通过，已停止，未提交最终答复，请稍后重试。" if run.stop_reason.get("code") == "stage_rejected"
                              else "问答暂不可用，本轮未提供治疗建议，请稍后重试。"),
                         status, json.dumps(trace, ensure_ascii=False), now()))
@@ -207,6 +209,8 @@ async def execute(run: Run, message: str, profile: dict, file_text: str, save):
     token = invocation.set(run.context)
     deadline_token = deadline.set(run.context.budget.started + run.context.budget.duration_seconds)
     try:
+        run.turn = one("SELECT count(*) AS n FROM chat_runs WHERE thread_id=? AND rowid <= "
+                       "(SELECT rowid FROM chat_runs WHERE id=?)", (run.thread_id, run.id))["n"]
         if run.candidate_id is None:
             run.emit("candidate.started", {})
 
@@ -278,14 +282,16 @@ async def execute(run: Run, message: str, profile: dict, file_text: str, save):
         raise
     except Exception as exc:
         from .conversation_store import diagnostic
-        from .context import ContextBudgetError
-        diagnostic(run.id, "workflow", "run_failure", {"error_type": type(exc).__name__, "error": str(exc),
+        from .failure_trace import origin
+        from .model import InvalidModelOutput
+        diagnostic(run.id, "workflow", "run_failure", {"error_type": type(exc).__name__, "origin": origin(exc),
+            "call_count": len(run.context.calls),
+            **({"validation": exc.validation} if isinstance(exc, InvalidModelOutput) and exc.validation else {}),
             **({"capacity": exc.details} if isinstance(exc, ContextBudgetError) else {})})
         run.stop_reason = error_reason(run, exc)
         run.set_phase("failed")
         run.close_nodes("failed")
         persist_stop(run, "failed")
-        from .context import ContextBudgetError
         from .stage_acceptance import StageRejected
         message = (RunBudgetExceeded.public_message if run.stop_reason["code"] == "budget_exhausted" else
                    exc.public_message if isinstance(exc, (ContextBudgetError, StageRejected)) else "问答暂不可用，本轮未提供治疗建议，请稍后重试。")
