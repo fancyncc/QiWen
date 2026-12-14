@@ -60,13 +60,13 @@ def run():
 
     async def compose(state, data):
         before = len(generated)
-        rejected = one("SELECT count(*) AS n FROM conversation_diagnostics WHERE run_id=? AND kind='partial_draft_rejected'",
+        approved = one("SELECT count(*) AS n FROM conversation_diagnostics WHERE run_id=? AND kind='partial_draft_accepted'",
                        (state["run_id"],))["n"]
         with patch.object(model, "MODEL_MODE", live_mode):
             result = await original_compose(state, data)
-        after = one("SELECT count(*) AS n FROM conversation_diagnostics WHERE run_id=? AND kind='partial_draft_rejected'",
+        after = one("SELECT count(*) AS n FROM conversation_diagnostics WHERE run_id=? AND kind='partial_draft_accepted'",
                     (state["run_id"],))["n"]
-        accepted.append(len(generated) > before and rejected == after)
+        accepted.append(len(generated) > before and after == approved + 1)
         return result
 
     async def review(*args, **kwargs):
@@ -104,7 +104,8 @@ def run():
             elapsed_ms=trace.get("elapsedMs"), calls=[
                 {k:c[k] for k in ("role", "status", "finish", "input_tokens", "output_tokens") if k in c}
                 for c in trace.get("model_calls", []) if c.get("role") in {"synthesis", "reviewer"}],
-            diagnostics=[dict(kind=r["kind"], reason=json.loads(r["payload_json"]).get("reason")) for r in all_rows(
+            diagnostics=[dict(kind=r["kind"], reason=json.loads(r["payload_json"]).get("reason"),
+                              errors=json.loads(r["payload_json"]).get("errors")) for r in all_rows(
                 "SELECT kind,payload_json FROM conversation_diagnostics WHERE run_id=? AND kind IN "
                 "('partial_draft_rejected','partial_review_failure')", (rid,))])
         report["passed"] = bool(response.status_code == 200 and handoffs == ["provider_timeout"] and used

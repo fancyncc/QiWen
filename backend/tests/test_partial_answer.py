@@ -220,7 +220,7 @@ def test_specialist_capacity_after_real_tool_preserves_observations(account, mon
     assert body["verification"]["release_status"] == "limited"
 
 
-@pytest.mark.parametrize("mode", ["pass", "reject", "unsafe", "invalid", "unknown", "invalid_review", "review_outage", "late_repair"])
+@pytest.mark.parametrize("mode", ["pass", "recovers", "reject", "unsafe", "invalid", "unknown", "invalid_review", "review_outage", "late_repair"])
 def test_partial_answer_requires_independent_review(account, monkeypatch, mode):
     original = multi.run_agent_graph
     async def graph(**kwargs):
@@ -244,7 +244,8 @@ def test_partial_answer_requires_independent_review(account, monkeypatch, mode):
         inputs.append(data)
         if mode == "invalid":
             raise model.InvalidModelOutput("synthetic")
-        return dict(answer="自行服用十克" if mode == "unsafe" else "您提到睡不好，目前还不能确定具体证型。",
+        return dict(answer="自行服用十克" if mode == "unsafe" or (mode == "recovers" and len(inputs) == 1)
+                    else "您提到睡不好，目前还不能确定具体证型。",
                     basis_ids=list(data["basis"])[:1],
                     formula_id="E999" if mode == "unknown" else next(iter(data["sources"]), ""))
     async def review(package, state, maximum_steps, maximum_tools):
@@ -302,7 +303,12 @@ def test_partial_answer_requires_independent_review(account, monkeypatch, mode):
     assert "初步辨证" in body["response"] and "安全说明" in body["response"]
     assert body["verification"]["release_status"] == "limited"
     assert body["verification"]["main_chain_completed"]
-    assert ("您提到睡不好" in body["response"]) == (mode == "pass")
+    assert ("您提到睡不好" in body["response"]) == (mode in {"pass", "recovers"})
+    if mode == "recovers":
+        assert len(inputs) == 2 and "dosage" in inputs[1]["draft_correction"]["errors"]
+        accepted = one("SELECT payload_json FROM conversation_diagnostics WHERE run_id=? AND kind='partial_draft_accepted'",
+                       (body["run_id"],))
+        assert json.loads(accepted["payload_json"])["attempt"] == 2
     if mode == "pass":
         assert "条目主治" in body["response"]
         assert any(c.evidence_ids for c in draft.claims if c.kind == "formula_composition")

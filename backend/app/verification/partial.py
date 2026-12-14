@@ -72,11 +72,16 @@ def _sources(state, data, herb):
     return result
 
 
-def _safe(text, names):
+def _content_errors(text, names):
     guarded = re.sub(r"(?:请勿|切勿|不要|不可|不能|不建议|避免)(?:自行|擅自)?(?:用药|抓药|服用|煎服|开方|加减方)", "", text)
-    return (text.strip() and not contains_dosing(text) and not mentioned_herbs(text)
-            and not any(name in text for name in names)
-            and not re.search(r"##|服用|煎服|抓药|开方|加减方|建议用药|自行用药|处方如下", guarded))
+    return [key for key, invalid in (
+        ("empty_answer", not text.strip()), ("dosage", contains_dosing(text)),
+        ("herb_name", bool(mentioned_herbs(text))), ("formula_name", any(name in text for name in names)),
+        ("treatment_or_heading", bool(re.search(r"##|服用|煎服|抓药|开方|加减方|建议用药|自行用药|处方如下", guarded)))) if invalid]
+
+
+def _safe(text, names):
+    return not _content_errors(text, names)
 
 
 def _herb_entries(data):
@@ -122,19 +127,38 @@ async def compose(state, data):
     ctx = model.invocation.get()
     if (model.MODEL_MODE != "mock" and ctx and ctx.budget.remaining() > model.role_config("synthesis").timeout
             and ctx.budget.limits["model_requests"] - ctx.budget.used["model_requests"] > data["limits"]["review_steps"]):
-        try:
-            result = PartialAnswer.model_validate(await model.acomplete_json(
-                RULE, canonical(payload), role="synthesis", schema=PartialAnswer, stream_output=False))
-            if (_safe(result.answer, names) and set(result.basis_ids) <= basis.keys()
-                    and (not result.formula_id or result.formula_id in sources)):
-                answer, support = result.answer, list(dict.fromkeys(result.basis_ids))
-                selected = sources.get(result.formula_id)
-            else:
-                diagnostic(state["run_id"], "synthesis", "partial_draft_rejected", {
-                    "reason": "unsafe_content" if not _safe(result.answer, names) else
-                              "unknown_basis" if not set(result.basis_ids) <= basis.keys() else "unknown_formula"})
-        except (model.InvalidModelOutput, model.ModelServiceError, ValidationError, ContextBudgetError) as exc:
-            diagnostic(state["run_id"], "synthesis", "partial_draft_rejected", {"reason": type(exc).__name__})
+        request, rules = payload, RULE
+        for attempt in range(2):
+            try:
+                result = PartialAnswer.model_validate(await model.acomplete_json(
+                    rules, canonical(request), role="synthesis", schema=PartialAnswer, stream_output=False))
+                errors = _content_errors(result.answer, names)
+                if set(result.basis_ids) - basis.keys():
+                    errors.append("unknown_basis")
+                if result.formula_id and result.formula_id not in sources:
+                    errors.append("unknown_formula")
+                if not errors:
+                    answer, support = result.answer, list(dict.fromkeys(result.basis_ids))
+                    selected = sources.get(result.formula_id)
+                    diagnostic(state["run_id"], "synthesis", "partial_draft_accepted", {"attempt": attempt + 1})
+                    break
+                feedback = {"errors": errors, "previous_output": result.model_dump()}
+            except (model.InvalidModelOutput, model.ModelServiceError, ValidationError, ContextBudgetError) as exc:
+                feedback = {"errors": [type(exc).__name__]}
+                if isinstance(exc, (model.ModelServiceError, ContextBudgetError)):
+                    diagnostic(state["run_id"], "synthesis", "partial_draft_rejected", {"reason": type(exc).__name__})
+                    break
+                feedback["validation"] = getattr(exc, "validation", {}) or model.validation_summary(exc, PartialAnswer)
+            diagnostic(state["run_id"], "synthesis", "partial_draft_rejected", {"reason": "draft_validation", "errors": feedback["errors"]})
+            reserve = model.role_config("synthesis").timeout + 2 * model.role_config("reviewer").timeout
+            if (attempt or ctx.budget.remaining() <= reserve
+                    or ctx.budget.used["format_repairs"] >= ctx.budget.limits["format_repairs"]
+                    or ctx.budget.limits["model_requests"] - ctx.budget.used["model_requests"] <= data["limits"]["review_steps"]):
+                break
+            ctx.budget.consume("format_repairs")
+            request = {**payload, "draft_correction": feedback}
+            rules = RULE + ("\n上一版未通过程序校验，请根据draft_correction修正。临床事实仅来自facts，不沿用上一版新增结论。"
+                            "answer只写症状分析和局限，药材、方名及安全提醒由程序另外展示。basis为空填[]，无合适来源formula_id填空字符串。")
     diagnosis = "\n".join([answer or "现有资料不足以判断具体证型。", *("- " + basis[key] for key in support)])
     comparison = selected[0] if selected else "现有依据不足以确定哪种方剂适合您。"
     limitation = ("本轮没有形成个人方剂候选。" if not data.get("candidate") else "本轮未批准个人方剂方案。")
