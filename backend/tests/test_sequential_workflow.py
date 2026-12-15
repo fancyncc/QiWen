@@ -148,7 +148,7 @@ def test_graph_exposes_fixed_expert_edges_without_scheduler_agent():
     assert set(ORDER) <= set(graph.nodes)
     assert not {"orchestrator", "orchestrator_start", "execute_stage"} & set(graph.nodes)
     for stage, successor in zip(ORDER[:3], ORDER[1:]):
-        assert {e.target for e in graph.edges if e.source == stage} == {successor, "auxiliary"}
+        assert {e.target for e in graph.edges if e.source == stage} == {successor, "auxiliary", "context_budget"}
 
 
 @pytest.mark.parametrize("new,old,expected", [(None, None, 12), (None, "8", 8), ("6", "bad", 6)])
@@ -201,21 +201,25 @@ def test_changes_after_review_cannot_be_committed(account, monkeypatch, target):
     assert one("SELECT COUNT(*) AS n FROM release_permits WHERE run_id=? AND status='consumed'", (row["id"],))["n"] == 0
 
 
-def test_missing_review_criteria_fails_closed(account, monkeypatch):
+def test_missing_review_criteria_never_releases_the_draft(account, monkeypatch):
     async def incomplete(package, state, maximum_steps, maximum_tools):
         value = report(package).model_dump()
         value["criteria"] = value["criteria"][:1]
         return AgentRun(value, [], [])
     monkeypatch.setattr(agent, "review", incomplete)
     response = chat(account)
-    assert response.status_code == 503
-    row = one("SELECT id FROM chat_runs WHERE user_id=? ORDER BY created_at DESC LIMIT 1", (account[2],))
-    assert response.headers.get("X-Run-ID") == row["id"]
-    error = one("SELECT payload_json FROM conversation_diagnostics WHERE run_id=? AND kind='run_failure'", (row["id"],))
-    assert json.loads(error["payload_json"])["origin"][0]["function"] == "_apply_report"
-    attempt = one("SELECT execution_status FROM review_attempts WHERE run_id=?", (row["id"],))
-    assert attempt["execution_status"] == "invalid_output"
-    assert one("SELECT COUNT(*) AS n FROM run_events WHERE run_id=? AND type='answer.final'", (row["id"],))["n"] == 0
+    # An unusable verdict cannot release the draft; the three perspectives still
+    # reach the user with explicit safety limits.
+    assert response.status_code == 200
+    body = response.json()
+    for title in ("## 辨证结果", "## 方剂知识对照", "## 本草核对", "## 安全说明"):
+        assert title in body["response"]
+    assert body["verification"]["release_status"] == "limited" and not body["verification"]["main_chain_completed"]
+    assert not body["message"]["prescription"]
+    run_id = one("SELECT id FROM chat_runs WHERE user_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1", (account[2],))["id"]
+    assert one("SELECT COUNT(*) AS n FROM review_attempts WHERE run_id=? AND execution_status='invalid_output'", (run_id,))["n"] == 1
+    assert one("SELECT COUNT(*) AS n FROM release_permits WHERE run_id=? AND status='consumed' "
+               "AND json_extract(payload_json,'$.candidate_id') IS NOT NULL", (run_id,))["n"] == 0
 
 
 def test_verification_api_only_exposes_owned_metadata(account):
@@ -239,10 +243,18 @@ def test_applicable_candidate_checks_cannot_be_marked_not_applicable(account, mo
         next(c for c in value.criteria if c.criterion == criterion).status = "not_applicable"
         return AgentRun(value.model_dump(), [], [])
     monkeypatch.setattr(agent, "review", skipped)
-    assert chat(account).status_code == 503
-    run_id = one("SELECT id FROM chat_runs WHERE user_id=? ORDER BY created_at DESC LIMIT 1", (account[2],))["id"]
-    assert one("SELECT COUNT(*) AS n FROM run_events WHERE run_id=? AND type='answer.final'", (run_id,))["n"] == 0
-    assert one("SELECT COUNT(*) AS n FROM release_permits WHERE run_id=? AND status='consumed'", (run_id,))["n"] == 0
+    # A verdict that skips a mandatory check is rejected, never released; the
+    # user still receives the restricted three-perspective summary.
+    response = chat(account)
+    assert response.status_code == 200
+    body = response.json()
+    for title in ("## 辨证结果", "## 方剂知识对照", "## 本草核对", "## 安全说明"):
+        assert title in body["response"]
+    assert body["verification"]["release_status"] == "limited" and not body["verification"]["main_chain_completed"]
+    assert not body["message"]["prescription"]
+    run_id = one("SELECT id FROM chat_runs WHERE user_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1", (account[2],))["id"]
+    assert one("SELECT COUNT(*) AS n FROM release_permits WHERE run_id=? AND status='consumed' "
+               "AND json_extract(payload_json,'$.candidate_id') IS NOT NULL", (run_id,))["n"] == 0
 
 
 def test_consumed_permit_cannot_release_again(account, monkeypatch):
@@ -367,13 +379,17 @@ def test_real_review_protocol_fits_default_context_without_network(account, monk
         expected = report(package)
         def response(request):
             calls.append(1)
+            wire = json.loads(request.content)
             args = {"artifact_refs": [{"artifact_id": a.artifact_id, "revision": a.revision, "payload_sha256": a.payload_sha256} for a in package.artifacts]}
-            if len(calls) == 1:
+            if len(calls) == 1 and "prefetch-review-artifacts" not in json.dumps(wire["messages"]):
                 message = ({"role": "assistant", "tool_calls": [{"id": "read-all", "type": "function", "function": {
                     "name": "read_review_artifact", "arguments": json.dumps(args)}}]} if protocol == "native" else
                     {"content": json.dumps({"tool": "read_review_artifact", "arguments": args, "final": None})})
             else:
-                message = {"role": "assistant", "content": json.dumps(expected.model_dump() if protocol == "native" else {"final": expected.model_dump()}, ensure_ascii=False)}
+                value = expected.model_dump()
+                if protocol == "json" and "这是最后一次决策" not in wire["messages"][0]["content"]:
+                    value = {"final": value}
+                message = {"role": "assistant", "content": json.dumps(value, ensure_ascii=False)}
             return httpx.Response(200, json={"choices": [{"message": message}],
                                             "usage": {"prompt_tokens": 100, "completion_tokens": 100}})
         with monkeypatch.context() as local:
@@ -390,6 +406,115 @@ def test_real_review_protocol_fits_default_context_without_network(account, monk
     assert response.json()["verification"]["main_chain_completed"]
     assert calls
     assert max(sizes) <= 32768 - 4096 - 512
+
+
+@pytest.mark.parametrize("protocol", ["native", "json"])
+def test_review_can_decide_after_workflow_reads_exact_artifacts_without_a_planning_call(account, monkeypatch, protocol):
+    import httpx
+    from app.agents import multi
+    from test_model import configure
+    actual = agent.review
+    original_graph = multi.run_agent_graph
+    calls = []
+    async def graph(**kwargs):
+        if kwargs["role"] == "herb":
+            kwargs["mock_planner"] = lambda *_: {"final": dict(status="rejected", information_gap="evidence",
+                clinical_review="资料未核全", problems=[], uncertainties=[])}
+        return await original_graph(**kwargs)
+    async def review(package, state, maximum_steps, maximum_tools):
+        expected = report(package)
+        def respond(request):
+            wire = json.loads(request.content)
+            calls.append(wire)
+            assert "read_review_artifact" in json.dumps(wire["messages"])
+            value = expected.model_dump()
+            if protocol == "json" and "这是最后一次决策" not in wire["messages"][0]["content"]:
+                value = {"final": value}
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": json.dumps(value)}}],
+                                            "usage": {"prompt_tokens": 100, "completion_tokens": 100}})
+        with monkeypatch.context() as patch:
+            configure(patch, respond)
+            patch.setattr(model, "TOOL_PROTOCOL", protocol)
+            model.invocation.get().tool_protocol = protocol
+            patch.setenv("QIWEN_MODEL_REVIEWER_CONTEXT_LIMIT", "32768")
+            patch.setenv("QIWEN_MODEL_REVIEWER_OUTPUT_RESERVE", "4096")
+            result = await actual(package, state, maximum_steps, maximum_tools)
+        read = result.observations[0]
+        assert read["tool_call_id"] == "prefetch-review-artifacts" and read["status"] == "success"
+        assert read["arguments"]["artifact_refs"] == [r.model_dump() for r in package.draft.artifact_refs]
+        cited = {identifier for claim in package.draft.claims for identifier in claim.evidence_ids}
+        inspected = {identifier for observation in result.observations
+                     if observation.get("tool") == "read_review_evidence" and observation.get("status") == "success"
+                     for identifier in observation["arguments"]["evidence_ids"]}
+        assert cited <= inspected
+        return result
+    monkeypatch.setattr(agent, "review", review)
+    monkeypatch.setattr(multi, "run_agent_graph", graph)
+    result = chat(account)
+    assert result.status_code == 200 and len(calls) == 1
+    assert result.json()["verification"]["main_chain_completed"]
+
+
+def test_prefetched_review_can_measure_inventory_without_discarding_reads(account, monkeypatch):
+    from app import context_budget
+    from app.agents import multi
+    from app.context import ContextBudgetError
+    from test_model import configure, output
+    original_graph, original_review, budget = multi.run_agent_graph, agent.review, context_budget.budget_request
+    forced, requests = [], []
+    async def graph(**kwargs):
+        if kwargs["role"] == "formula":
+            kwargs["mock_planner"] = lambda *_: {"final": dict(status="completed", information_gap="evidence", plan=None)}
+        if kwargs["role"] == "herb":
+            kwargs["mock_planner"] = lambda *_: {"final": dict(status="rejected", information_gap="evidence", problems=[])}
+        result = await original_graph(**kwargs)
+        if kwargs["role"] == "bianzheng":
+            from app.fact_catalog import catalog
+            support = [key for key, row in catalog(kwargs["state"]).items() if "support" in row["allowed_usages"]]
+            result.output["syndrome_assessments"] = [dict(assessment_id=f"S{i}", label=f"合成方向{i}",
+                supporting_fact_ids=support, opposing_fact_ids=[], evidence_ids=[], uncertainties=[]) for i in (1, 2)]
+        return result
+    def measured(messages, tools, role):
+        if role == "reviewer" and not forced and "这是最后一次决策" in messages[0]["content"]:
+            forced.append(1)
+            raise ContextBudgetError(details={"required_input": 30000, "available_input": 28160})
+        return budget(messages, tools, role)
+    async def review(package, state, steps, tools):
+        expected = report(package).model_dump()
+        def respond(request):
+            wire = json.loads(request.content)
+            requests.append(wire)
+            if len(requests) == 1:
+                assert "仅核对清单" in wire["messages"][0]["content"]
+                return output(json.dumps({"artifact_refs": ["A1", "A2", "A3"]}),
+                              usage={"prompt_tokens": 6000, "completion_tokens": 20})
+            assert "这是最后一次决策" in wire["messages"][0]["content"]
+            assert "prefetch-review-artifacts" in wire["messages"][1]["content"]
+            return output(json.dumps(expected))
+        with monkeypatch.context() as patch:
+            configure(patch, respond)
+            model.invocation.get().tool_protocol = "json"
+            patch.setattr(context_budget, "budget_request", measured)
+            result = await original_review(package, state, steps, tools)
+        assert any(o.get("tool_call_id") == "prefetch-review-artifacts" and o.get("status") == "success"
+                   for o in result.observations)
+        read = next(o for o in result.observations if o.get("tool_call_id") == "prefetch-review-artifacts")
+        rows = read["result"]["artifacts"]
+        assert isinstance(rows, list)
+        assessment = next(row["payload"] for row in rows if row["expert"] == "bianzheng")
+        assert isinstance(assessment["syndrome_assessments"], list)
+        assert assessment["syndrome_assessments"][0]["assessment_id"] == "S1"
+        herb = next(row["payload"] for row in rows if row["expert"] == "herb")
+        assert herb["candidate_id"] is None and herb["herb_checks"] == []
+        assert isinstance(herb["clinical_review"], str) and herb["problems"] == []
+        return result
+    monkeypatch.setattr(multi, "run_agent_graph", graph)
+    monkeypatch.setattr(agent, "review", review)
+    response = chat(account)
+    failure = one("SELECT payload_json FROM conversation_diagnostics WHERE run_id=? AND kind='run_failure'", (response.headers.get("X-Run-ID", ""),))
+    assert response.status_code == 200, json.loads(failure["payload_json"]) if failure else {}
+    assert forced and len(requests) == 2
+    assert response.json()["verification"]["release_status"] == "limited"
 
 
 def test_source_change_after_review_cannot_release_stale_candidate(account, monkeypatch):
@@ -473,9 +598,15 @@ def test_long_clinical_review_reads_all_artifacts_within_budget(account, monkeyp
     monkeypatch.setattr(agent, "review", compatible)
     result = chat(account)
     if skip_cross_check:
-        assert result.status_code == 503 and len(calls) == 2
-        assert one("SELECT COUNT(*) AS n FROM run_events WHERE run_id=? AND type='answer.final'",
-                   (result.headers["X-Run-ID"],))["n"] == 0
+        # A skipped cross-artifact check still blocks the candidate; the turn
+        # publishes the restricted summary instead of ending empty.
+        assert result.status_code == 200 and len(calls) == 2
+        body = result.json()
+        assert body["verification"]["release_status"] == "limited" and not body["verification"]["main_chain_completed"]
+        assert not body["message"]["prescription"]
+        run_id = result.headers.get("X-Run-ID")
+        assert one("SELECT COUNT(*) AS n FROM release_permits WHERE run_id=? AND status='consumed' "
+                   "AND json_extract(payload_json,'$.candidate_id') IS NOT NULL", (run_id,))["n"] == 0
         return
     failure = one("SELECT payload_json FROM conversation_diagnostics WHERE run_id IN (SELECT id FROM chat_runs WHERE user_id=?) AND kind='run_failure'", (account[2],))
     assert result.status_code == 200, (calls, str(json.loads(failure["payload_json"]).get("capacity", {})) if failure else {})

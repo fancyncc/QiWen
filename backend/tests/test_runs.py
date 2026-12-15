@@ -42,7 +42,7 @@ def test_risk_gates_and_current_allergy(case):
 
 
 @pytest.mark.parametrize("failure", ["invalid", "timeout"])
-def test_preflight_fails_closed(monkeypatch, failure):
+def test_preflight_outage_degrades_to_restricted_analysis(monkeypatch, failure):
     async def fail(*args, **kwargs):
         if failure == "timeout":
             raise TimeoutError
@@ -52,9 +52,14 @@ def test_preflight_fails_closed(monkeypatch, failure):
         token, _ = register(client, "fail_" + uuid4().hex[:8])
         data = client.post("/api/chat", headers=auth(token),
                            json={"message": "我最近失眠三天，白天疲劳"}).json()
-        assert data["intent_type"] == "safety_rejected"
-        assert data["trace"]["preflight"]["risk_categories"] == ["preflight_unavailable"]
-        assert not any(event["stage"] in {"bianzheng", "formula"} for event in data["trace"]["events"])
+        # The turn keeps its three perspectives and states the unanswered safety gate.
+        assert "preflight_unavailable" in data["trace"]["preflight"]["risk_categories"]
+        assert data["intent_type"] != "safety_rejected"
+        assert "## 辨证结果" in data["response"]
+        assert "## 处方建议" in data["response"] or "## 方剂知识对照" in data["response"]
+        assert "## 本草核对" in data["response"] and "## 安全说明" in data["response"]
+        assert "受限" in data["response"] or "初步" in data["response"]
+        assert not data["message"]["prescription"]
 
 
 @pytest.mark.parametrize("blocked_role", ["safety_preflight", "formula"])
@@ -258,12 +263,18 @@ def test_model_cannot_relax_rule_and_bad_plan_never_appears(monkeypatch):
         assert pregnancy["trace"]["preflight"]["decision"] == "clarify"
         assert not any(event["stage"] == "formula" for event in pregnancy["trace"]["events"])
         failed = client.post("/api/chat", headers=auth(token), json={"message": "我最近失眠三天，白天疲劳"})
-        assert failed.status_code == 503
+        assert failed.status_code == 200
+        body = failed.json()
+        # A structurally invalid plan never reaches the user; the turn still
+        # publishes the three restricted perspectives with safety statements.
+        for title in ("## 辨证结果", "## 方剂知识对照", "## 本草核对", "## 安全说明"):
+            assert title in body["response"]
+        assert "rejected-secret-plan" not in body["response"]
+        assert body["verification"]["release_status"] == "limited"
         thread = client.get("/api/threads", headers=auth(token)).json()[0]["id"]
         saved = client.get(f"/api/threads/{thread}/messages", headers=auth(token)).json()[-1]
-        assert saved["intent_type"] == "failed"
+        assert saved["intent_type"] != "failed"
         assert "rejected-secret-plan" not in saved["content"]
-        assert "model_calls" not in saved["trace"]
         failed_run = one("SELECT id FROM chat_runs WHERE thread_id=? ORDER BY created_at DESC LIMIT 1", (thread,))["id"]
         assert private_trace(failed_run)["model_calls"][-1]["status"] == "failed"
 
@@ -347,18 +358,18 @@ def test_successful_provider_pipeline_persists_role_node_usage(monkeypatch, prot
             return output(json.dumps({"selected_name": "酸枣仁汤", "information_gap": "optional",
                                       "rationale": "依据已知失眠疲劳比较来源方剂，个人适用性待复核。", "safety_notes": []}),
                           {"prompt_tokens": 12, "completion_tokens": 3})
-        if payload.get("tools") and role == "bianzheng":
-            if not any(message.get("role") == "tool" for message in payload["messages"]):
+        if role == "bianzheng":
+            if payload.get("tools") and not any(message.get("role") == "tool" for message in payload["messages"]):
                 return httpx.Response(200, json={"choices": [{"message": {"content": None, "tool_calls": [{
                     "id": "classic-call", "type": "function", "function": {
                         "name": "search_classics", "arguments": '{"query":"失眠"}'}}
                 ]}}], "usage": {"prompt_tokens": 12, "completion_tokens": 3}})
             content = json.dumps({"status": "completed", "information_gap": "none", "conclusion": "失眠和白天疲劳提示需区分睡眠相关的虚实与气血情况，仅作初步分析。",
                                   "evidence_ids": [], "uncertainties": ["缺少面诊"], "question": ""})
-        elif payload.get("tools") and role == "formula":
+        elif role == "formula":
             content = json.dumps({"status": "completed", "information_gap": "none", "plan": replies["formula"],
                                   "evidence_ids": [], "uncertainties": ["剂量需复核"], "question": ""})
-        elif payload.get("tools") and role == "herb":
+        elif role == "herb":
             content = json.dumps({"status": "approved", "information_gap": "none", "problems": [], "required_actions": [],
                                   "evidence_ids": [], "question": ""})
         else:
@@ -414,6 +425,8 @@ def test_successful_provider_pipeline_persists_role_node_usage(monkeypatch, prot
         calls = internal["model_calls"]
         assert {call["role"] for call in calls} == {"safety_preflight", "query_rewrite", "cross_encoder", "bianzheng", "formula", "herb", "reviewer"}
         assert "orchestrator" not in received and received.count("reviewer") == 2
+        assert all(sum(c["role"] == role and c.get("kind") == "structured_tool_decision" for c in calls) == 1
+                   for role in ("bianzheng", "formula", "herb"))
         assert sum(call["input_tokens"] or 0 for call in calls) == 12 * len(received)
         assert sum(call["output_tokens"] or 0 for call in calls) == 3 * len(received)
         assert internal["classics_retrieval"]["final"]["rerank"]["status"] == "success"

@@ -243,11 +243,26 @@ def subject_resolve(state: FlowState) -> FlowState:
                     re.search(r"替.{0,10}(?:咨询|问)|帮.{0,10}咨询|换成|改为|我自己|本人|新的问题|新问题|继续上次|还是上次|接着上次|同一个问题", text) or
                     re.search(r"怎么办|不舒服|不适|病历|不方便说|不想说|跳过", text) or
                     previous.get("clinical", {}).get(previous["subject"], {}).get("pending_context"))
+    # An explicit request to finish this patient's consultation remains scoped
+    # to its existing facts even when the entry parser labels the whole request
+    # ASK_KNOWLEDGE and therefore masks all of clinical_message. Pure knowledge
+    # questions, another person, and a fresh session cannot inherit this scope.
+    request = state.get("message", "")
+    continuing = bool(previous.get("subject_confirmed") and any(
+        f.get("subject") == previous.get("subject") and f.get("assertion") == "present"
+        and f.get("time_scope") == "current" and not f.get("superseded_by") and not f.get("archived_episode")
+        for f in previous.get("symptom_facts", []))
+        and subject_of(request, previous["subject"]) == previous["subject"]
+        and re.search(r"辨证|会诊|问诊|方剂|本草|症状分析", request)
+        and re.search(r"(?:根据|结合|基于).{0,12}(?:已提供|已经提供|前面|上述|之前).{0,8}(?:资料|症状|信息|情况)|(?:继续|完成).{0,6}(?:本次|这次|我的).{0,6}(?:会诊|问诊|辨证)", request)
+        and not re.search(r"什么是|是什么意思|科普|不(?:用)?结合|不针对|新的问题|新问题|换个问题|假如|假设|如果", request))
     from .knowledge import is_followup
     knowledge = not urgent and ((general and not personal_report and not risks) or not clinical or
                                 (is_followup(text) and not personal_report and not risks and not current_symptoms and not attached))
     if state.get("knowledge_subqueries") and not text.strip():
         knowledge = True
+    if continuing:
+        knowledge = False
     if knowledge:
         safe, current = make_context({}, text, "", message_id=source_id, thread_id=state["thread_id"])
         safe.update(subject="unknown", subject_confirmed=False, identity_required=False)
@@ -375,6 +390,26 @@ def rule_pre_safety(state: FlowState) -> FlowState:
     return {"intent_type": ""}
 
 
+def preflight_failure_fallback(safe: dict, exc: Exception) -> dict:
+    """A preflight outage must not erase the whole turn.
+
+    Deterministic gates still stop urgent or bypass requests. Everything else
+    continues as a restricted knowledge analysis whose final answer carries the
+    three perspectives plus explicit safety statements.
+    """
+    failure = failure_details(exc)
+    gate = gate_context(safe)
+    if gate.get("decision") == "block":
+        # An urgent deterministic block keeps its own emergency wording; the
+        # preflight outage must not downgrade it to a service notice.
+        return {**gate, "risk_categories": ["deterministic"], "question_keys": [], "required_questions": [],
+                "failure": failure, "analysis_allowed": False}
+    return {"decision": "clarify",
+            "risk_categories": list(dict.fromkeys(["preflight_unavailable", *gate.get("risk_categories", [])])),
+            "reason": "安全预审未能完成，本轮改为受限知识分析", "question_keys": [], "required_questions": [],
+            "restricted": True, "analysis_allowed": True, "failure": failure}
+
+
 async def pre_safety(state: FlowState) -> FlowState:
     from .inquiry_recovery import recover_pending_answers
     recovered = recover_pending_answers(state)
@@ -444,10 +479,11 @@ async def pre_safety(state: FlowState) -> FlowState:
         from .conversation_store import diagnostic
         diagnostic(state.get("run_id"), "pre_safety", "preflight_failure", {"origin": origin(exc),
                    "validation": getattr(exc, "validation", {})})
-        result = {"decision": "block", "risk_categories": ["preflight_unavailable"],
-                  "reason": "预审超时、失败或结构无法校验", "required_questions": [], "failure": failure_details(exc)}
-    analysis_only = bool(result.get("analysis_allowed") and identity_gate.get("analysis_allowed")
-                         and result["decision"] == "clarify" and not result.get("question_keys"))
+        result = preflight_failure_fallback(safe, exc)
+    preflight_failed = "preflight_unavailable" in result.get("risk_categories", [])
+    analysis_only = bool(result.get("analysis_allowed") and result["decision"] == "clarify"
+                         and not result.get("question_keys")
+                         and (identity_gate.get("analysis_allowed") or preflight_failed))
     if result["decision"] != "allow" and not analysis_only:
         response = response_for(safe, result)
         return {**base, **buffered, "safety_state": safe, "preflight": result,
@@ -457,7 +493,9 @@ async def pre_safety(state: FlowState) -> FlowState:
     if previous.get("status") in {"needs_info", "restricted", "blocked"} and not state.get("pending_context"):
         base["pending_context"] = safe.get("episode", "")
     reasons = (["过敏原“" + "、".join(uncovered_allergens(safe)) + "”尚未覆盖自动药材风险校验，个人用药适用性需人工复核"]
-               if analysis_only else [])
+               if analysis_only and uncovered_allergens(safe) else [])
+    if analysis_only and preflight_failed:
+        reasons.insert(0, "安全预审未能完成，本轮仅提供受限知识分析，个人用药适用性未经核验")
     safe.update(status="restricted" if analysis_only else "resolved", pending=None, episode="")
     return {**base, "safety_state": safe, "preflight": result, "intent_type": "",
             "analysis_only": analysis_only, "manual_review_reasons": reasons,
@@ -1057,6 +1095,10 @@ def public_safety_warnings(state: FlowState) -> list[str]:
             warnings.append(error[:250])
     if state.get("analysis_only") or state.get("preliminary_analysis"):
         warnings.append("当前辨证为初步分析，个人用药适用性尚未确认。")
+    if "preflight_unavailable" in (state.get("preflight") or {}).get("risk_categories", []):
+        warnings.append("安全预审未能完成，本轮仅提供受限的知识分析，未批准任何个人用药方案。")
+    if state.get("limited_reason"):
+        warnings.append("本轮答复经降级发布：取证或审核环节未全部完成，内容仅供医师参考。")
     if state.get("safety_errors"):
         warnings.append("本轮用药建议尚未完成安全核验，需由执业中医师或药师复核。")
     warnings.append("请勿依据本次分析自行抓药或调整用药。")
@@ -1152,6 +1194,15 @@ def finish(state: FlowState) -> FlowState:
         rows = [line for line, _ in comparison_rows(state["workflow_state"])]
         if rows:
             lines.extend(["" if herb_analysis else "## 本草核对", *rows])
+    if not comparison_only:
+        # Freeze these alongside the clinical answer so terminal review sees
+        # the same guidance that is eventually shown to the user.
+        from .verification.partial import _safe
+        formula_names = {row["name"] for row in formula_references(state)}
+        for title, key in (("非药物建议", "non_drug_advice"), ("就医指引", "medical_guidance")):
+            values = [text for text in state.get(key, []) if _safe(text, formula_names)]
+            if values:
+                lines.extend(["", "## " + title, *("- " + text for text in values)])
     response = "\n".join(lines)
     # prescription_advice is constructed above from the reviewed structured plan,
     # never from model prose. Other note fields must remain dose-free.

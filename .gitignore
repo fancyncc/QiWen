@@ -10,3 +10,10 @@ frontend/.env.local
 
 
 .replica-backup/
+
+# 本地调试与测评快照，不提交到远程仓库
+docs/*.jsonl
+docs/review_metrics.json
+docs/return_style_live_*.json
+docs/context_failure_traces/
+backend/tests/test_tmp_debug.py

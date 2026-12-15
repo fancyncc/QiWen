@@ -59,6 +59,8 @@ def test_valid_negative_references_are_preserved_and_unknown_ids_rejected():
     current["symptom_facts"][0]["assertion"] = "absent"
     assert evaluate_stage("bianzheng", current, assessment(opposing_fact_ids=["f"]))["status"] == "passed"
     assert evaluate_stage("bianzheng", current, assessment(opposing_fact_ids=["invented"]))["blocking"]
+    # A current denial is a valid opposing fact, never a historical record.
+    assert evaluate_stage("bianzheng", current, assessment(historical_fact_ids=["f"]))["blocking"]
 
 
 def test_patient_pause_requires_a_concrete_question():

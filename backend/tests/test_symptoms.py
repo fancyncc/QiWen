@@ -45,6 +45,41 @@ def test_degree_time_and_offsets_remain_source_backed():
         assert fact["source"]["message_id"] == "message-one"
 
 
+def test_clinical_modifiers_have_literal_source_facts_without_diagnosis():
+    from app.fact_catalog import catalog
+    text = "腹部喜欢温热和按压，四肢发凉，精神疲倦，没有腰膝酸软。"
+    facts = symptoms.extract(text, message_id="answer", thread_id="thread")
+    assert [(f["symptom"], f["assertion"]) for f in facts] == [
+        ("腹部喜欢温热和按压", "present"), ("四肢发凉", "present"), ("疲劳", "present"), ("腰膝酸软", "absent")]
+    assert not any(f["unmapped"] for f in facts)
+    state = dict(symptom_facts=facts, thread_id="thread", safety_state={"subject": "self"})
+    indexed = catalog(state)
+    assert all(f["id"] in indexed and f["source"]["quote"] in text for f in facts)
+    assert all("support" in indexed[f["id"]]["allowed_usages"] for f in facts[:-1])
+    assert "support" not in indexed[facts[-1]["id"]]["allowed_usages"]
+    assert not catalog({**state, "thread_id": "other"})
+    assert not catalog({**state, "safety_state": {"subject": "other:母亲"}})
+
+
+def test_frozen_fact_keeps_duration_timing_degree_and_negation():
+    from app.consultation.evidence import fact_records
+    text = "夜间咳嗽三天不明显，没有发热"
+    raw = symptoms.extract(text, message_id="message", thread_id="thread")
+    state = dict(symptom_facts=raw, thread_id="thread", identity_mode="clinical",
+                 safety_state={"subject": "self", "subject_confirmed": True})
+    records = fact_records(state)
+    cough = next(f for f in records if f.entity == "咳嗽")
+    assert all(value in cough.value_text for value in ("三天", "夜间", "不明显"))
+    assert cough.assertion == "present" and cough.temporal_scope == "current"
+    assert next(f for f in records if f.entity == "发热").assertion == "absent"
+    assert all(source.quote in text for f in records for source in f.sources)
+
+
+@pytest.mark.parametrize("text", ["我喜欢温热食物", "如果腹部喜欢温热和按压", "医生问腹部是否喜温喜按"])
+def test_preferences_and_hypothetical_modifiers_are_not_positive_abdominal_facts(text):
+    assert not [f for f in symptoms.extract(text) if f["assertion"] == "present" and "腹部" in f["symptom"]]
+
+
 def test_postfix_and_next_uncertainty_do_not_leak_between_mentions():
     facts = symptoms.extract("咳嗽不明显头痛")
     assert facts[0]["degree_text"] == "不明显"

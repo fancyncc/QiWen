@@ -30,7 +30,9 @@ async def execute(spec, state, arguments, call_id, stage, executor):
         return {"status": "failed", "error": type(exc).__name__, **failure_fields(exc), "retry_count": 0, "attempts": []}
     context = model.invocation.get()
     scope = state.get("workflow_state", {}).get("scope", {}).get("scope_sha256", state.get("thread_id", ""))
-    key = digest([state.get("run_id"), stage, spec.name, spec.version, arguments, scope])
+    snapshot = state.get("review_package_sha256") if stage == "reviewer" else None
+    key = digest([state.get("run_id"), stage, spec.name, spec.version, arguments, scope]
+                 + ([snapshot] if snapshot else []))
     operations = context.tool_operations if context else {}
     if key in operations:
         previous = operations[key]
@@ -51,14 +53,20 @@ async def execute(spec, state, arguments, call_id, stage, executor):
             if row["kind"] == "tool_attempt_completed":
                 attempts.append({k: v for k, v in saved.items() if k != "result"})
                 if saved.get("status") == "success":
-                    return {**saved["result"], "operation_key": key, "attempts": attempts, "retry_count": spent-1, "reused_operation": True}
+                    replayed = {**saved["result"], "operation_key": key, "attempts": attempts, "retry_count": spent-1, "reused_operation": True}
+                    operations[key] = replayed
+                    return replayed
         if spent > maximum:
-            return {"status": "failed", "outcome": "retry_exhausted", "operation_key": key, "attempts": attempts, "retry_count": max(0, spent-1), "reused_operation": True}
+            exhausted = {"status": "failed", "outcome": "retry_exhausted", "operation_key": key, "attempts": attempts, "retry_count": max(0, spent-1), "reused_operation": True}
+            operations[key] = exhausted
+            return exhausted
     for index in range(spent, maximum + 1):
         if context:
             context.check()
         attempt = {"attempt_id": str(uuid4()), "attempt_no": index + 1, "tool_call_id": call_id,
                    "operation_key": key, "tool": spec.name, "tool_version": spec.version, "started_at": now()}
+        if snapshot:
+            attempt["review_package_sha256"] = snapshot
         started = time.monotonic()
         diagnostic(state.get("run_id"), stage, "tool_attempt_started", {**attempt, "arguments": arguments})
         if context and context.emit:

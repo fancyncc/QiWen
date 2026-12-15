@@ -77,7 +77,8 @@ def build_presentation(state: dict, trace: dict, *, legacy: bool = False) -> dic
         verification = state.get("verification", {})
         status = {"complete": "answered" if state.get("identity_mode") == "knowledge" or state.get("intent_type") == "requirements" else "completed",
                   "limited": "restricted", "awaiting_input": "awaiting_input", "blocked_notice": "blocked"}.get(verification.get("release_status"), "failed")
-        if "preflight_unavailable" in state.get("preflight", {}).get("risk_categories", []):
+        if ("preflight_unavailable" in state.get("preflight", {}).get("risk_categories", [])
+                and verification.get("release_status") in {None, "blocked_notice"}):
             status = "unavailable"
         cursor = state.get("workflow_state", {}).get("cursor", {})
         actual = {row["stage"]: row for row in cursor.get("completed_stage_refs", []) if row["lifecycle"] == "active"}
@@ -91,8 +92,8 @@ def build_presentation(state: dict, trace: dict, *, legacy: bool = False) -> dic
     preflight = state.get("preflight") or trace.get("preflight", {})
     unavailable = "preflight_unavailable" in preflight.get("risk_categories", [])
     status = ("cancelled" if trace.get("status") == "cancelled" else "failed" if trace.get("status") == "failed"
-              else "unavailable" if unavailable
               else "awaiting_input" if intent in {"consult", "safety_advisory"}
+              else "unavailable" if unavailable
               else "blocked" if intent == "safety_rejected" else "answered" if intent in {"chat", "requirements"}
               else "restricted" if state.get("safety_errors") or (state.get("prescription_review") or {}).get("approved") is False
               or (state.get("prescription_review") or {}).get("dosage_status") in {"unverified", "rejected"}

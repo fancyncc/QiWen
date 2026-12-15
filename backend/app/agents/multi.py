@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,7 +22,8 @@ from ..consultation_followup import (InformationGap, FOLLOWUP_RULE, TREATMENT_RU
 
 class BianzhengArtifact(ClinicalAssessmentFields):
     knowledge_answers: list[KnowledgeAnswer] = Field(default_factory=list, max_length=12)
-    historical_fact_ids: list[str] = Field(default_factory=list, max_length=64)
+    historical_fact_ids: list[str] = Field(default_factory=list, max_length=64,
+        description="只能引用allowed_historical_fact_ids中的既往诊疗记录ID；本次阴性症状不属于历史，目录为空必须填[]。")
     model_config = ConfigDict(extra="forbid", strict=True)
     status: Literal["completed", "need_user_input"]
     conclusion: str = Field(max_length=3000)
@@ -46,6 +48,8 @@ class FormulaArtifact(BaseModel):
     information_gap: InformationGap
     followup_reason: str = Field(default="", max_length=500)
     comparison: str = Field(default="", max_length=2000)
+    non_drug_advice: list[Annotated[str, Field(min_length=1, max_length=240)]] = Field(default_factory=list, max_length=4)
+    medical_guidance: list[Annotated[str, Field(min_length=1, max_length=240)]] = Field(default_factory=list, max_length=4)
 
 
 class FormulaKnowledge(FormulaArtifact):
@@ -79,9 +83,11 @@ def _followup_rules(bundle, *, assessment=False):
     # Read the same frozen progress as the model. Never make a second database
     # query, and do not include instructions for reopening a completed inquiry.
     progress = json.loads(next(i.content for i in bundle.items if i.id == "inquiry-progress"))
-    if assessment and not progress["routine_questions_closed"]:
+    if assessment and not progress["routine_questions_closed"] and not progress["final_reference_requested"]:
         return FOLLOWUP_RULE
     boundary = (
+        "用户已要求根据现有资料整理受限参考，不追加常规追问；未知保留局限，安全门禁独立执行。"
+        if progress["final_reference_requested"] else
         "常规追问预算已用尽，不再提问。使用现有事实完成受限分析，保留未知；安全门禁独立执行。"
         if progress["routine_questions_closed"] else
         "按共享追问进度执行，每轮最多三项。patient仅问影响判断且尚未回答的必要新问题，"
@@ -191,6 +197,7 @@ async def bianzheng_agent(state: dict) -> dict:
     final["knowledge_answers"] = [{**item, "answer": "当前为Mock工程演示，本轮未生成真实模型的知识解释；该问题已记录，尚缺可核验的回答。",
                                   "status": "insufficient_evidence", "evidence_ids": []} for item in state.get("knowledge_query_items", [])]
     skip_classics = answer_preferences(state).get("skip_classics", False)
+    direct = model.MODEL_MODE != "mock" and state.get("identity_mode") == "clinical"
 
     def planner(step: int, observations: list[dict]) -> dict:
         if step == 1:
@@ -206,7 +213,8 @@ async def bianzheng_agent(state: dict) -> dict:
 
     bundle = clinical_bundle(state)
     from ..fact_catalog import catalog
-    supporting = [key for key, row in catalog(state).items() if "support" in row["allowed_usages"]]
+    facts = catalog(state)
+    supporting = [key for key, row in facts.items() if "support" in row["allowed_usages"]]
     task = json.dumps({
         "goal": ("本轮仅整理辨证假设与不确定性，不拟定个人用药。已明确的非草药过敏保留待复核，不单独阻断辨证知识分析；必要症状资料不足仍正常追问。"
                  if state.get("analysis_only") else "形成有证据支持、明确不确定性的辨证假设；资料不足时请求用户补充。"),
@@ -215,9 +223,11 @@ async def bianzheng_agent(state: dict) -> dict:
         "review_requirements": state.get("workflow_state", {}).get("repair_ticket"),
         "denied_symptoms": state.get("denied_symptoms", []), "retrieval_query": query,
         "allowed_supporting_fact_ids": supporting,
+        "allowed_historical_fact_ids": [key for key, row in facts.items() if "history" in row["allowed_usages"]],
         "patient_context": clinical_context(state, bundle),
         "followup_rule": _followup_rules(bundle, assessment=True),
-        "completion_rule": ASSESSMENT_STYLE + "所有层级supporting_fact_ids仅从allowed_supporting_fact_ids逐字复制与陈述相关的ID。不得用否定、背景、版本或消息ID，无支持时不列该候选。结合共享追问预算，仅询问影响区分且尚未回答的具体项目。",
+        "completion_rule": ASSESSMENT_STYLE + "supporting_fact_ids逐字取allowed_supporting_fact_ids中实际相关项，不用否定、背景或消息ID。"
+                           "每项表现关联事实目录ID；未提及不等于无或排除，未登记描述待核实。只追问预算内尚未回答的必要鉴别项。",
         "display_summary": "syndrome_assessments仅列平行候选及各自依据，不设置主要方向，不通过排序指定首选。summary概括实际依据与不确定性，不输出内部思维链。",
         "knowledge_subqueries": state.get("knowledge_subqueries", []),
         "knowledge_query_items": state.get("knowledge_query_items", []),
@@ -228,7 +238,10 @@ async def bianzheng_agent(state: dict) -> dict:
     }, ensure_ascii=False, separators=(",", ":"))
     run = await run_agent_graph(name="辨证 Agent", role="bianzheng", task=task, state=state, bundle=bundle,
                                 tools=[PROFILE_TOOL, *([] if skip_classics else [CLASSICS_TOOL]), *attachment_tools(state)],
-                                output_schema=BianzhengArtifact, mock_planner=planner, max_steps=6)
+                                output_schema=BianzhengArtifact, mock_planner=planner, max_steps=6,
+                                initial_tool_calls=[{"id": "prefetch-clinical-classics", "name": "search_classics", "arguments": {"query": query[:300]}}]
+                                                   if direct and not skip_classics else None,
+                                finalize_after_initial_tools=direct)
     artifact = run.output
     agent_docs, retrieval_trace = _classics_from_run(run)
     merged_docs = {row["id"]: row for row in [*state.get("docs", []), *agent_docs]}
@@ -272,10 +285,10 @@ def _mock_plan(state: dict, revision: bool) -> dict:
 
 async def formula_agent(state: dict) -> dict:
     revision = bool(state.get("safety_errors"))
+    context = model.invocation.get()
+    assessment_unavailable = bool(context and context.stage_limits.get("bianzheng"))
     mock_plan = _mock_plan(state, revision)
-    formula_query = ("睡眠" if any(item in state.get("symptoms", []) for item in ("失眠", "睡眠"))
-                     else "外感" if any(item in state.get("symptoms", []) for item in ("怕冷", "鼻塞"))
-                     else state.get("diagnosis", "")[:100] or _query(state))
+    formula_query = " ".join(state.get("symptoms", [])) or state.get("diagnosis", "")[:100] or _query(state)
     herb_names = names(mock_plan)
 
     def planner(step: int, _observations: list[dict]) -> dict:
@@ -285,13 +298,14 @@ async def formula_agent(state: dict) -> dict:
             return {"tool": "lookup_herb", "arguments": {"name": herb_names[step - 2]}}
         if not revision and step == 2 + min(2, len(herb_names)) and herb_names:
             return {"tool": "check_herb_compatibility", "arguments": {"herbs": herb_names}}
-        return {"final": {"status": "completed", "information_gap": "none", "plan": None if compare else mock_plan,
+        return {"final": {"status": "completed", "information_gap": "none", "plan": None if compare or assessment_unavailable else mock_plan,
                            "evidence_ids": [source for herb in mock_plan.get("herbs", [])
                                             for source in herb.get("source_ids", [])],
                            "uncertainties": (["候选剂量仍需人工复核"] if herb_names else []), "question": ""}}
 
     bundle = clinical_bundle(state)
     compare = answer_preferences(state).get("comparison_only")
+    direct = model.MODEL_MODE != "mock" and state.get("identity_mode") == "clinical"
     task = json.dumps({
         "goal": ("结合已有初步辨证及已回答资料，检索有来源的方剂，尽量形成带条件的处方参考及具体组成，剂量全部留空，不确认个人适用性。已明确的非草药过敏保留待医师复核。无证据支持候选时如实说明，不编造条目。"
                  if state.get("analysis_only") else "根据辨证产物形成结构化候选方剂。先查询方剂和药材，缺少剂量证据时必须留空，不得猜测。"),
@@ -302,6 +316,7 @@ async def formula_agent(state: dict) -> dict:
         "patient_context": clinical_context(state, bundle),
         "followup_rule": _followup_rules(bundle),
         "available_dosage_evidence": "需要时调用 get_dosage_evidence，不得从模型常识补充",
+        "daily_guidance_rule": "non_drug_advice仅写与已有资料相关的日常生活建议，不含药材、方剂、剂量或服法。medical_guidance说明面诊与就医条件；未报告的危险症状只可写为如果出现时的就医条件。无依据留空。",
         "answer_preferences": answer_preferences(state),
         "completion_rule": FORMULA_STYLE + "选方仅引用事实目录允许的supporting_fact_ids及opposing_fact_ids，纯知识对照无个人依据时为空。实际检索方剂和药材，按批查询。逐项沿用来源herb_id、name、source_ids；未核验剂量省略dosage字段。"
                            "追问后可选缺项不单独导致plan=null；无依据时说明具体缺口。",
@@ -312,9 +327,19 @@ async def formula_agent(state: dict) -> dict:
                        followup_rule="本阶段不追问个人选方条件，未匹配如实说明。",
                        completion_rule="comparison用单段简明列出命中的方名、实际出处、组成、条目适用条件及禁忌。禁忌为空须注明未载不等于安全。与自述事实区分，不提供用量或服法，不推断个人适用。仅引用真实检索结果，未返回证据ID留空。information_gap按知识核对所需证据判断，不以未开处方为证据不足。")
         task = json.dumps(request, ensure_ascii=False, separators=(",", ":"))
+    if assessment_unavailable:
+        request = json.loads(task)
+        request.update(goal="辨证模型未形成有效结论。仅按已确认表现检索方剂知识，说明条目范围和未知，不选个人方剂，plan=null。",
+                       followup_rule="模型执行失败不是患者缺资料，不为此重复追问。已有安全门禁保持有效。")
+        task = json.dumps(request, ensure_ascii=False, separators=(",", ":"))
     run = await run_agent_graph(name="方剂 Agent", role="formula", task=task, state=state, bundle=bundle,
                                 tools=[FORMULA_TOOL, HERB_TOOL, DOSAGE_TOOL, COMPATIBILITY_TOOL],
-                                output_schema=FormulaKnowledge if compare else FormulaArtifact, mock_planner=planner, max_steps=8)
+                                output_schema=FormulaKnowledge if compare or assessment_unavailable else FormulaArtifact,
+                                mock_planner=planner, max_steps=8,
+                                initial_tool_calls=[{"id": "prefetch-clinical-formulas", "name": "search_formulas",
+                                                     "arguments": {"query": (state.get("message", "") if compare else formula_query)[:300]}}]
+                                                   if direct else None,
+                                finalize_after_initial_tools=direct)
     artifact = run.output
     if needs_patient_answer(artifact):
         return pause_for_answer(state, "formula", artifact, run)
@@ -323,7 +348,7 @@ async def formula_agent(state: dict) -> dict:
     sources = [row for observation in (run.visible if run.visible is not None else run.observations)
                if observation.get("tool") == "search_formulas" and observation.get("status") == "success"
                for row in observation.get("result", {}).get("formulas", [])]
-    if not run.limitation and not sources and not any(item.get("result", {}).get("formulas") for item in run.observations):
+    if not sources and not any(item.get("result", {}).get("formulas") for item in run.observations):
         # Even a model that prematurely ends must obtain source data. Keep this
         # read-only lookup in the public execution trace like model tool calls.
         result = await _execute_tool(FORMULA_TOOL, state, {"query": formula_query[:300] or _query(state)[:300]})
@@ -334,9 +359,27 @@ async def formula_agent(state: dict) -> dict:
         sources = result["formulas"]
     proposed = artifact.get("plan") or {"name": "", "herbs": []}
     source_safety_notes = []
-    if model.MODEL_MODE != "mock" and not compare and not run.limitation:
+    if model.MODEL_MODE != "mock" and not compare and not assessment_unavailable and not run.limitation:
         candidate_input = {**proposed, "information_gap": artifact["information_gap"]}
-        repaired = await repair_source_choice(state, candidate_input, sources, model.acomplete_json)
+        try:
+            reserve = 2 * model.role_config("reviewer").timeout + model.role_config("herb").timeout
+            if state.get("partial_answer"):
+                reserve += model.role_config("synthesis").timeout
+            allowance = min(model.role_config("formula").timeout, context.budget.remaining() - reserve) if context else model.role_config("formula").timeout
+            async with asyncio.timeout(max(.001, allowance)):
+                repaired = await repair_source_choice(state, candidate_input, sources, model.acomplete_json)
+        except (TimeoutError, model.ModelServiceError) as exc:
+            if isinstance(exc, model.ModelServiceError) and model.failure_details(exc)["category"] not in {
+                    "timeout", "connection", "upstream_unavailable", "rate_limited"}:
+                raise
+            from ..conversation_store import diagnostic
+            reason = "本轮未能完成候选与方剂来源的匹配，暂不形成个人方剂方案。"
+            diagnostic(state.get("run_id"), "formula", "source_repair_unavailable", {"reason": type(exc).__name__})
+            artifact = {**artifact, "plan": None, "information_gap": "evidence", "comparison": reason,
+                        "uncertainties": list(dict.fromkeys([*artifact.get("uncertainties", []), reason]))[:20]}
+            if context:
+                context.stage_limits["formula"] = "source_repair_unavailable"
+            repaired = candidate_input
         if repaired is not candidate_input:
             source_safety_notes = repaired.get("safety_notes", [])
             artifact = {**artifact, "plan": {key: repaired[key] for key in ("name", "herbs")},
@@ -359,6 +402,7 @@ async def formula_agent(state: dict) -> dict:
         context.stage_sources["formula"] = sources
     return {"agent_stop": "", "treatment_plan": plan, "formula_note": f'候选方剂：{plan["name"]}',
             "formula_reasoning": artifact.get("comparison", ""), "treatment_safety_notes": source_safety_notes,
+            "non_drug_advice": artifact.get("non_drug_advice", []), "medical_guidance": artifact.get("medical_guidance", []),
             **(provisional_updates(state, artifact) if preliminary else {}),
             "safety_errors": [], "reviewer_approved": True,
             "safety_retry_count": state.get("safety_retry_count", 0) + (1 if revision else 0),
@@ -373,6 +417,7 @@ def formula_route(state: dict) -> str:
 async def herb_agent(state: dict) -> dict:
     plan = state.get("treatment_plan", {})
     herb_names = names(plan)
+    direct = model.MODEL_MODE != "mock" and state.get("identity_mode") == "clinical"
     # Search rank is not a prescription. Only look up a non-selected formula
     # as knowledge when the patient explicitly named that exact entry.
     reference_name = None
@@ -382,6 +427,28 @@ async def herb_agent(state: dict) -> dict:
         if entry:
             reference_name = entry["name"]
             herb_names = [herb["name"] for herb in entry["herbs"]]
+    if direct and not herb_names:
+        # There is no drug object to inspect. Record that absence rather than
+        # asking the model to invent a composition or call missing data a
+        # compatibility conflict. This is explicitly NOT a safety approval.
+        from ..stage_acceptance import accept_stage
+        from ..conversation_store import diagnostic
+        artifact = HerbReviewArtifact(status="rejected", information_gap="evidence", problems=[],
+            clinical_review="本轮没有个人候选或已确认的方剂条目，未执行具体药材核验；不能确认配伍、剂量或个人用药安全。",
+            uncertainties=["没有具体药材核验对象，本草核对未完成；已有患者风险仍须独立审核。"],
+            required_actions=["后续形成候选后，须逐味核对来源、配伍、个人风险及所需剂量依据。"]).model_dump()
+        context = model.invocation.get()
+        accept_stage("herb", state, artifact, context=context)
+        if context:
+            context.stage_artifacts["herb"] = artifact
+            context.stage_observations["herb"] = []
+            context.stage_visible["herb"] = []
+            context.stage_limits["herb"] = "no_review_target"
+        diagnostic(state.get("run_id"), "herb", "no_review_target", {"status": "not_performed", "approved": False})
+        return {"agent_stop": "", "herb_review": artifact, "herb_note": artifact["clinical_review"],
+                **provisional_updates(state, artifact),
+                "agent_traces": {**state.get("agent_traces", {}), "herb": [{"status": "not_performed", "reason": "no_review_target"}]},
+                "agent_artifacts": _artifacts(state, "herb", artifact)}
 
     def planner(step: int, observations: list[dict]) -> dict:
         if step == 1:
@@ -429,7 +496,8 @@ async def herb_agent(state: dict) -> dict:
         request["goal"] = ("没有个人候选。只对照用户点名的知识条目" + reference_name + "，逐味核对来源、禁忌及未知项，不作个人适用性结论。"
                            if reference_name else "没有个人候选或已确认的方剂条目。仅核查已有安全事实和未解决风险，不能选药、推定组成、编造药材核查结果或给用药建议。")
         request["completion_rule"] = ("clinical_review明确核查范围和局限。如有点名条目，逐味lookup_herb并用全部药名查配伍和用户风险，说明出处与禁忌。任何风险均须报告，不得忽略工具风险。"
-                                      "没有具体药材时，不能宣称已核验配伍、剂量或个人适用性。")
+                                      "没有具体药材时，不能宣称已核验配伍、剂量或个人适用性。"
+                                      "缺少候选或来源属于information_gap=evidence及uncertainties，不能虚构成配伍冲突或已发现的药物问题。problems只列实际发现的风险或错误。")
         request["followup_rule"] = "不代替方剂阶段选方；证据缺口不能交给用户代查。"
         if reference_name and answer_preferences(state).get("comparison_only"):
             request["completion_rule"] += ("程序会逐味展示实际查询条目，clinical_review只需概括核对范围、配伍结论、风险及未明项。"
@@ -438,7 +506,16 @@ async def herb_agent(state: dict) -> dict:
     run = await run_agent_graph(name="本草 Agent", role="herb", task=task, state=state, bundle=bundle,
                                 tools=[PROFILE_TOOL, HERB_TOOL, DOSAGE_TOOL, COMPATIBILITY_TOOL, USER_RISK_TOOL],
                                 output_schema=HerbReviewArtifact, mock_planner=planner,
-                                max_steps=min(12, 5 + len(herb_names)))
+                                max_steps=min(12, 5 + len(herb_names)),
+                                initial_tool_calls=([{"id": f"prefetch-herb-{i}", "name": "lookup_herb", "arguments": {"name": name}}
+                                                     for i, name in enumerate(herb_names)]
+                                    + ([{"id": "prefetch-compatibility", "name": "check_herb_compatibility", "arguments": {"herbs": herb_names}},
+                                        {"id": "prefetch-patient-risks", "name": "check_user_risks", "arguments": {"herbs": herb_names}}]
+                                       if herb_names else [])
+                                    + [{"id": f"prefetch-dosage-{i}", "name": "get_dosage_evidence", "arguments": {"name": item["name"]}}
+                                       for i, item in enumerate(plan.get("herbs", [])) if item.get("dosage", {}).get("min") is not None])
+                                                   if direct else None,
+                                finalize_after_initial_tools=direct)
     artifact = run.output
     if needs_patient_answer(artifact):
         return {**pause_for_answer(state, "herb", artifact, run), "herb_review": artifact}

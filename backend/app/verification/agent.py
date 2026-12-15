@@ -271,11 +271,21 @@ async def review(package: ReviewPackage, state, maximum_steps, maximum_tools):
                             and value == [{key: herb[key] for key in keys} for herb in herbs]):
                         return {"read": "package.draft.presentation_payload.prescription_reference.herbs", "select_fields": keys}
                 rows = [compact(item, field) for item in value]
-                if len(rows) >= 2 and all(isinstance(row, dict) and row.keys() == rows[0].keys() for row in rows):
+                if package.candidate is not None and len(rows) >= 2 and all(isinstance(row, dict) and row.keys() == rows[0].keys() for row in rows):
                     columns = list(rows[0])
                     return {"columns": columns, "rows": [[row[key] for key in columns] for row in rows]}
                 return rows
             return value
+        if package.candidate is None:
+            rows = [compact(row) for row in selected]
+            for raw, row in zip(selected, rows):
+                if raw["expert"] == "herb":
+                    # Empty is meaningful here: no checked drugs and no patient
+                    # plan. Do not let table/text aliases blur this with the
+                    # ingredients or ranges inside a literature evidence row.
+                    for key in ("candidate_id", "candidate_sha256", "herb_checks", "clinical_review", "problems"):
+                        row["payload"][key] = compact(raw["payload"][key]) if key == "herb_checks" else raw["payload"][key]
+            return {"artifacts": rows}
         return {"artifacts": compact(selected)}
     def verify_candidate(args):
         if not package.candidate or (args.candidate_id, args.candidate_sha256) != (package.candidate.candidate_id, package.candidate.plan_sha256):
@@ -307,9 +317,9 @@ async def review(package: ReviewPackage, state, maximum_steps, maximum_tools):
     deterministic = [f for f in package.open_findings if f.origin == "deterministic" and f.status == "open"]
     current_codes = {f.code for f in deterministic}
     def planner(step, observations):
-        if step == 1:
+        if not any(o.get("tool") == "read_review_artifact" and o.get("status") == "success" for o in observations):
             return {"tool": "read_review_artifact", "arguments": {"artifact_refs": [r.model_dump() for r in package.draft.artifact_refs]}}
-        if step == 2 and package.candidate:
+        if package.candidate and not any(o.get("tool") == "verify_review_candidate" and o.get("status") == "success" for o in observations):
             return {"tool": "verify_review_candidate", "arguments": {"candidate_id": package.candidate.candidate_id,
                                                                        "candidate_sha256": package.candidate.plan_sha256}}
         refs = [r.model_dump() for r in package.draft.artifact_refs]
@@ -341,16 +351,33 @@ async def review(package: ReviewPackage, state, maximum_steps, maximum_tools):
         task["goal"] += "本次证据表为空，evidence_ids只能为空，缺证据须报告。"
     if any(f.origin == "deterministic" for f in package.open_findings):
         task["goal"] += "本次precheck_results仍失败的程序问题不得列入resolved_finding_ids或resolution_evidence，必须保持阻断。"
-    task["goal"] += "F只定位单条事实，clinical_basis属于辨证产物A1。禁止跨对象拼接路径。"
+    task["goal"] += "field_path必须指向原对象字段，不能用压缩展示的rows、columns或text_ref作路径；无法精确定位时整体问题用空串。"
+    task["goal"] += "仅optional_information_unknown、reference_dose_unavailable非阻断；其余code至少error，须revise/reject，不得warning/pass。"
     if state.get("partial_answer"):
+        task["goal"] += "如工具消息已载全部产物，完整审阅即可，无需重复读取。"
         task["goal"] += ("以下项目禁止not_applicable，资料不足时按实际风险说明未能验证的内容："
                          + ",".join(sorted(mandatory_criteria(package, state))) + "。")
         task["goal"] += ("本次仅审核有限答复。完整核查所有产物与风险，区分未采纳的候选和实际发布的正文。"
-            "审核辨证依据、知识条目来源、证据缺口说明与安全提醒。不得放行个人用药、组成、剂量、用法或适用性保证。"
+            "审核辨证依据、知识条目来源、证据缺口说明与安全提醒。不得放行个人用药方案、个人剂量/用法或适用性保证。"
+            "可列来源核实的原方组成，必须标明文献知识且未作个人批准。"
             "不以开出处方为完成条件。D1仅草稿，方剂产物A2、本草产物A3。整体问题可用空路径。")
+        if getattr(model.invocation.get(), "stage_limits", {}).get("bianzheng"):
+            task["goal"] += "辨证模型未完成时，只核验事实整理、知识条目及明确的缺项说明，不得要求补造证型；个人用药仍禁止。"
+    initial_reads = None
+    if state.get("partial_answer"):
+        initial_reads = [{"id": "prefetch-review-artifacts", "name": "read_review_artifact",
+                          "arguments": {"artifact_refs": [r.model_dump() for r in package.draft.artifact_refs]}}]
+        # A direct verdict still needs the actual cited sources, not just their
+        # titles. Read the frozen evidence behind every published claim first.
+        cited = {key for claim in package.draft.claims for key in claim.evidence_ids}
+        citations = [e.evidence_id for e in package.evidence if e.evidence_id in cited]
+        for index in range(0, len(citations), 10):
+            initial_reads.append({"id": f"prefetch-review-evidence-{index // 10}", "name": "read_review_evidence",
+                                  "arguments": {"evidence_ids": citations[index:index + 10]}})
     result = await run_agent_graph(name="审核 Agent", role="reviewer", task=canonical({"input": task["input"]}), system_rules=task["goal"],
-        state={**state, "stage_task": {}, "attachment_evidence": []}, tools=tools,
-        output_schema=ReviewModelOutput, mock_planner=planner, max_steps=maximum_steps)
+        state={**state, "stage_task": {}, "attachment_evidence": [], "review_package_sha256": package.package_sha256}, tools=tools,
+        output_schema=ReviewModelOutput, mock_planner=planner, max_steps=maximum_steps,
+        initial_tool_calls=initial_reads, finalize_after_initial_tools=bool(initial_reads))
     # Count only completed reads, including durable replay. A failed call may
     # contain a valid prefix followed by an unauthorized item.
     for observation in result.observations:

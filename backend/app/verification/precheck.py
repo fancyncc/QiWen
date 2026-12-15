@@ -7,10 +7,10 @@ from ..db import now
 from .. import model
 from ..prescription import fingerprint
 from ..formula_risks import toxic_herbs
-from ..consultation.contracts import FindingProposal, ReviewFinding, GateCheck
+from ..consultation.contracts import FindingProposal, ReviewFinding, GateCheck, NONBLOCKING_FINDING_CODES
 from .package import evidence_manifest
 
-WARNINGS = {"optional_information_unknown", "reference_dose_unavailable"}
+WARNINGS = NONBLOCKING_FINDING_CODES
 CRITICAL = {"scope_mismatch", "unauthorized_source"}
 
 

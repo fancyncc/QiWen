@@ -15,7 +15,11 @@ from .terms import SYMPTOM_ALIASES
 
 
 ALIASES = {alias: name for name, aliases in SYMPTOM_ALIASES.items() for alias in aliases}
-MENTION = re.compile("|".join(re.escape(alias) for alias in sorted(ALIASES, key=len, reverse=True)))
+# Preserve explicitly localized modifiers as literal observations, rather than
+# losing them or converting a preference into an inferred syndrome. This rule
+# requires an abdominal anchor; a food preference cannot become abdominal data.
+ABDOMINAL_MODIFIER = r"(?:腹部|肚子)(?:喜温喜按|喜温|喜按|喜欢(?:温热|温暖|热敷|按压)(?:(?:和|及|、)(?:按压|温热))?)"
+MENTION = re.compile(ABDOMINAL_MODIFIER + "|" + "|".join(re.escape(alias) for alias in sorted(ALIASES, key=len, reverse=True)))
 BOUNDARY = re.compile(r"[，,。；;！？!?\n]|但是|不过(?!敏)|但|而且|并且|同时|还有|并有|而是")
 DOUBLE = r"(?:并)?不是没有|并非没有|不是不|并非不"
 UNCERTAIN = r"不能说没有|不代表没有|不能排除|不确定|不知道|不清楚|可能|好像|似乎|疑似|是否|有没有|会不会"
@@ -166,7 +170,7 @@ def extract(text: str, *, subject="self", message_id="", thread_id="", kind="mes
                 time_scope = "unknown"
             observations.append({
                 "id": str(uuid4()), "symptom": ALIASES.get(match[0], match[0]), "subject": who if kind == "message" else "unknown",
-                "unmapped": match[0] not in ALIASES,
+                "unmapped": match[0] not in ALIASES and not re.fullmatch(ABDOMINAL_MODIFIER, match[0]),
                 "assertion": value, "time_scope": time_scope,
                 "degree_text": degree[0] if degree else "", "trend_text": trend[0] if trend else "",
                 "timing_text": "、".join(dict.fromkeys(re.findall(r"夜间|夜里|晚上|白天|晨起|早上|睡前|饭后|饭前", clause))),

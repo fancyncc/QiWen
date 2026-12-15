@@ -55,7 +55,8 @@ Invoke-RestMethod http://127.0.0.1:23000/api/health
 | `QIWEN_MODEL_API_KEY` | 服务端凭据，仅在本地配置 |
 | `QIWEN_MODEL_NAME` | 默认 `qwen3.7-max`，对应青云接口请求的 `model` 字段 |
 | `QIWEN_MODEL_<ROLE>` | 角色模型，空值回退默认模型 |
-| `QIWEN_MODEL_TIMEOUT`、`QIWEN_MODEL_RETRIES` | 默认单次 45 秒、额外重试 2 次 |
+| `QIWEN_MODEL_TIMEOUT`、`QIWEN_MODEL_RETRIES` | 未显式配置时，辨证单次默认 90 秒，其他角色 45 秒，额外重试 2 次；整轮仍受总时间预算保护 |
+| `QIWEN_MODEL_BIANZHENG_TIMEOUT` | 显式设置辨证单次超时，优先于全局 `QIWEN_MODEL_TIMEOUT`；推理及结构化生成可能超过 45 秒，不应靠短超时反复重启 |
 | `QIWEN_MODEL_<ROLE>_TIMEOUT / _RETRIES` | 角色覆盖；超时范围 0.05～300 秒，重试 0～5 次 |
 | `QIWEN_ENV`、`QIWEN_SECRET_KEY` | production 必须配置签名密钥；development 可生成并保存开发签名 |
 | `QIWEN_CORS_ORIGINS` | 允许的浏览器来源 |

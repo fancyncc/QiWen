@@ -153,6 +153,8 @@ def cancellation_reason(reason: str) -> dict:
 
 
 def result_reason(result: dict) -> dict:
+    if result.get("limited_reason"):
+        return {"code": "insufficient_evidence", "reason": result["limited_reason"]}
     preflight = result.get("preflight", {})
     if "preflight_unavailable" in preflight.get("risk_categories", []):
         return {"code": "model_unavailable"}

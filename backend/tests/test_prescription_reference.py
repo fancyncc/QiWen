@@ -55,6 +55,18 @@ def test_reference_contains_composition_sources_unknowns_and_specific_risks():
         assert "独立处方参考" in fixed_sections({**state, "workflow_mode": "fixed"})[0][1]["content"]
 
 
+def test_multi_answer_keeps_daily_and_medical_guidance_for_terminal_review():
+    with TestClient(app):
+        state = checked_state()
+        state.update(non_drug_advice=["保持规律作息，记录不适变化。", "自行服用甘草十克。"],
+                     medical_guidance=["如果不适加重，请及时就医。"])
+        response = workflow.finish(state)["response"]
+        assert "## 非药物建议" in response and "保持规律作息" in response
+        assert "## 就医指引" in response and "如果不适加重" in response
+        assert "自行服用甘草十克" not in response
+        assert render_reference(reference_prescription(state)) in response
+
+
 @pytest.mark.parametrize("change", ["waiting", "scope", "risk", "reviewer", "allergy", "altered", "hash", "source", "dosage"])
 def test_unknowns_cannot_override_real_safety_failures_or_source_mismatches(change):
     with TestClient(app):

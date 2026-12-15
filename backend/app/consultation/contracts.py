@@ -31,6 +31,7 @@ FindingCode = Literal["scope_mismatch", "unauthorized_source", "stale_scope", "s
     "dose_source_missing", "dose_source_mismatch", "unsafe_dose_statement", "artifact_version_mismatch",
     "candidate_hash_mismatch", "safety_warning_omitted", "summary_distortion", "required_patient_input",
     "goal_not_answered", "optional_information_unknown", "reference_dose_unavailable"]
+NONBLOCKING_FINDING_CODES = frozenset({"optional_information_unknown", "reference_dose_unavailable"})
 
 
 class Contract(BaseModel):
@@ -603,7 +604,7 @@ class ReviewModelOutput(Contract):
         if any(i >= len(self.findings) for c in self.criteria for i in c.finding_indexes):
             raise ValueError("Unknown finding index")
         if self.verdict == "pass" and (any(c.status in {"failed", "unknown"} for c in self.criteria)
-                or any(f.severity in {"critical", "error"} for f in self.findings)):
+                or any(f.severity in {"critical", "error"} or f.code not in NONBLOCKING_FINDING_CODES for f in self.findings)):
             raise ValueError("Pass conflicts with review findings")
         if self.verdict in {"revise", "reject"} and not self.findings:
             raise ValueError("Review needs concrete findings")

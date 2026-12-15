@@ -89,7 +89,7 @@ def verify(state, context, db=None):
                 reject("missing_stage")
         if db.execute("SELECT 1 FROM review_findings WHERE run_id=? AND blocks_release=1 AND status!='resolved' LIMIT 1", (state["run_id"],)).fetchone():
             reject("safety_rejected")
-    elif attempt.review_mode != "deterministic_template" or draft.template_id not in {"clarification_v1", "preflight_v1", "requirements_v1", "restricted_v1", "unavailable_v1"}:
+    elif attempt.review_mode != "deterministic_template" or draft.template_id not in {"clarification_v1", "preflight_v1", "requirements_v1", "restricted_v1", "unavailable_v1", "limited_v1"}:
         reject("safety_rejected")
     if artifact_manifest(data) != permit.artifact_manifest_sha256 or evidence_manifest(data) != permit.evidence_manifest_sha256:
         reject("candidate_changed")

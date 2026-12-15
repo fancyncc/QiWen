@@ -3,6 +3,21 @@
   "purpose": "检索扩展，不能作为医学等价关系或患者新增事实",
   "entries": [
     {
+      "canonical": "五更泄泻",
+      "aliases": ["五更泄泻", "五更泻"],
+      "expansions": []
+    },
+    {
+      "canonical": "四肢发凉",
+      "aliases": ["四肢发凉", "四肢冰凉", "手脚发凉", "手脚冰凉"],
+      "expansions": []
+    },
+    {
+      "canonical": "腰膝酸软",
+      "aliases": ["腰膝酸软"],
+      "expansions": []
+    },
+    {
       "canonical": "失眠",
       "aliases": [
         "失眠",
@@ -114,7 +129,18 @@
         "肚胀",
         "胃胀"
       ],
-      "expansions": []
+      "expansions": [
+        {
+          "term": "腹满",
+          "relation": "retrieval_related",
+          "evidence": {
+            "id": "b21ca8a481647c931ad6f0ee1bca51cd385f28ac3b915cefebd069a2943add06",
+            "book": "伤寒论",
+            "chapter": "辨太阴脉证并治",
+            "quote": "太阴之为病，腹满而吐，食不下，自利益甚，时腹自痛。若下之，必"
+          }
+        }
+      ]
     },
     {
       "canonical": "腹痛",
@@ -162,7 +188,28 @@
         "稀便",
         "便溏"
       ],
-      "expansions": []
+      "expansions": [
+        {
+          "term": "自利",
+          "relation": "retrieval_related",
+          "evidence": {
+            "id": "b21ca8a481647c931ad6f0ee1bca51cd385f28ac3b915cefebd069a2943add06",
+            "book": "伤寒论",
+            "chapter": "辨太阴脉证并治",
+            "quote": "为病，腹满而吐，食不下，自利益甚，时腹自痛。若下之，必胸下结硬。\n太阴中"
+          }
+        },
+        {
+          "term": "下利",
+          "relation": "retrieval_related",
+          "evidence": {
+            "id": "b21ca8a481647c931ad6f0ee1bca51cd385f28ac3b915cefebd069a2943add06",
+            "book": "伤寒论",
+            "chapter": "辨太阴脉证并治",
+            "quote": "能发黄。至七八日，虽暴烦下利日十馀行，必自止，以脾家实，腐秽当去故也。\n"
+          }
+        }
+      ]
     },
     {
       "canonical": "怕冷",
@@ -214,7 +261,9 @@
     {
       "canonical": "疲劳",
       "aliases": [
-        "疲劳"
+        "疲劳",
+        "疲倦",
+        "疲乏"
       ],
       "expansions": [
         {

@@ -101,6 +101,39 @@ def test_new_observation_requires_verbatim_source(monkeypatch, mode):
     assert json.loads(calls[1]) == {**json.loads(request), "previous_output": original}
 
 
+@pytest.mark.parametrize("mode", ["withdraw", "repeat", "downgrade", "remove_risk", "sourced_negative", "uncertain"])
+def test_repair_can_withdraw_only_unsourced_clearance(monkeypatch, mode):
+    observation = dict(category="medication", entity="用药", quote="目前没有用药", subject="self",
+                       assertion="uncertain" if mode == "uncertain" else "absent", temporal_scope="current")
+    previous = dict(decision="clarify", risk_categories=["medication"], reason="仍需核对用药",
+                    required_questions=["是否正在用药？"], observations=[observation])
+    fixed = {**previous, "observations": []}
+    if mode == "repeat":
+        fixed = previous
+    if mode == "downgrade":
+        fixed["decision"] = "allow"
+    if mode == "remove_risk":
+        fixed["risk_categories"] = []
+    calls = []
+    async def reply(system, payload, **kwargs):
+        calls.append(payload)
+        if mode == "sourced_negative" and len(calls) == 1:
+            # A separate invalid observation triggers repair; the real negative
+            # must survive that repair even though the other item is invalid.
+            return {**previous, "observations": [observation, {**observation, "assertion": "present", "quote": "编造引文"}]}
+        return previous if len(calls) == 1 else fixed
+    monkeypatch.setattr(preflight, "acomplete_json", reply)
+    request = json.dumps({"current_input": "目前没有用药，腹胀" if mode == "sourced_negative" else "本人腹胀"})
+    if mode == "withdraw":
+        result = asyncio.run(preflight.model_preflight(request))
+        assert result["observations"] == []
+        assert result["decision"] == "clarify" and result["risk_categories"] == ["medication"]
+    else:
+        with pytest.raises(model.InvalidModelOutput):
+            asyncio.run(preflight.model_preflight(request))
+    assert len(calls) == 2
+
+
 @pytest.mark.parametrize("reason", ["length", "content_filter"])
 @pytest.mark.parametrize("native", [True, False])
 def test_partial_even_if_parseable_is_blocked(monkeypatch, reason, native):

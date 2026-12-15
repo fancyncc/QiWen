@@ -63,10 +63,13 @@ def test_requirements_query_survives_outage_without_new_model_call_and_preserves
         assert first["intent_type"] == "diagnose"
         monkeypatch.setattr(workflow, "assess", unavailable)
         failed = client.post("/api/chat", headers=h, json={"thread_id": tid, "message": "继续分析"}).json()
-        assert failed["flow"]["status"] == "unavailable"
-        assert "HTTP 500" in failed["response"] and "不是在要求你补充病情" in failed["response"]
+        # A preflight outage continues as a restricted analysis instead of an empty notice.
+        assert failed["flow"]["status"] == "restricted"
+        for title in ("## 辨证结果", "## 处方建议", "## 本草核对", "## 安全说明"):
+            assert title in failed["response"]
+        assert "受限" in failed["response"] and "HTTP 500" not in failed["response"]
         assert failed["message"]["prescription"] is None
-        assert not {"bianzheng", "formula", "herb"} & {event["stage"] for event in failed["trace"]["events"]}
+        assert {"bianzheng", "formula", "herb"} <= {event["stage"] for event in failed["trace"]["events"]}
         before = safety_store.load_state(uid, tid)["clinical"]["self"]
         for _ in range(2):
             lookup = client.post("/api/chat", headers=h, json={"thread_id": tid, "message": "还需要补充什么内容才可以生成处方和辨证结果"}).json()
@@ -81,10 +84,10 @@ def test_requirements_query_survives_outage_without_new_model_call_and_preserves
         after = safety_store.load_state(uid, tid)["clinical"]["self"]
         assert after == before
         history = client.get(f"/api/threads/{tid}/messages", headers=h).json()
-        assert any(row.get("trace", {}).get("presentation", {}).get("status") == "unavailable" for row in history if row["role"] == "assistant")
+        assert any(row.get("trace", {}).get("presentation", {}).get("status") == "restricted" for row in history if row["role"] == "assistant")
         # A new symptom is not a read-only requirements request.
         new = client.post("/api/chat", headers=h, json={"thread_id": tid, "message": "还需要补充什么资料，我今天头痛"}).json()
-        assert new["flow"]["status"] == "unavailable" and len(calls) == 2
+        assert new["flow"]["status"] == "restricted" and len(calls) == 2
         urgent = client.post("/api/chat", headers=h, json={"thread_id": tid, "message": "我现在胸痛，还需要补充什么资料"}).json()
         assert urgent["flow"]["status"] == "blocked" and len(calls) == 2
 

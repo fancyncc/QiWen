@@ -36,6 +36,20 @@ def test_classics_cross_encoder_is_not_a_chat_model_role():
         model.role_config("classics_rerank")
 
 
+def test_role_timeout_defaults_and_explicit_overrides(monkeypatch):
+    monkeypatch.delenv("QIWEN_MODEL_TIMEOUT", raising=False)
+    for role in model.ROLES:
+        key = "QIWEN_MODEL_" + role.upper() + "_TIMEOUT"
+        monkeypatch.delenv(key, raising=False)
+        assert model.role_config(role).timeout == (90 if role == "bianzheng" else 45)
+    monkeypatch.setenv("QIWEN_MODEL_TIMEOUT", "60")
+    assert model.role_config("bianzheng").timeout == 60
+    assert model.role_config("reviewer").timeout == 60
+    monkeypatch.setenv("QIWEN_MODEL_BIANZHENG_TIMEOUT", "90")
+    assert model.role_config("bianzheng").timeout == 90
+    assert model.role_config("reviewer").timeout == 60
+
+
 @pytest.mark.parametrize("role", model.ROLES)
 def test_role_override_fallback_and_usage(monkeypatch, role):
     received = []

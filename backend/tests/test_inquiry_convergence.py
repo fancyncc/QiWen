@@ -70,6 +70,18 @@ def test_shared_budget_is_per_answer_message_and_excludes_initial_intake():
     assert "两轮追问预算已用尽" in convergence_reason(state, ask("还有其他普通症状吗？", "patient", followup_reason="区分候选"))
 
 
+def test_explicit_final_reference_uses_known_data_but_cannot_bypass_safety():
+    state = ready(("舌脉？", "脉象不清楚"))
+    state["message"] = "请根据已提供的资料整理最终参考，未知保留未知。"
+    question = ask("受凉或饭后是否加重？", "patient", followup_reason="用于候选鉴别")
+    assert inquiry_progress(state)["final_reference_requested"]
+    assert "受限参考" in convergence_reason(state, question)
+    assert not convergence_reason(state, ask("是否胸痛或呼吸困难？", "patient"))
+    for patch in ({"preflight": {"decision": "block"}}, {"symptom_pending": {"kind": "conflict"}},
+                  {"safety_state": {"subject": "self", "subject_confirmed": False}}, {"episode_id": "other"}):
+        assert not convergence_reason({**state, **patch}, question)
+
+
 @pytest.mark.parametrize("change", ["scope", "urgent", "conflict", "safety_question"])
 def test_budget_never_overrides_identity_safety_or_conflict_gates(change):
     state = ready(("面色？", "不清楚"), ("舌苔？", "不清楚"))

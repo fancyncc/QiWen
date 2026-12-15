@@ -21,6 +21,25 @@ def test_inventory_only_splits_between_rows_and_preserves_final_risk():
     assert "conflict" in final
 
 
+@pytest.mark.parametrize("code,passes", [("claim_coverage_missing", False), ("fabricated_fact", False),
+                                       ("known_allergy", False), ("reference_dose_unavailable", True),
+                                       ("optional_information_unknown", True)])
+def test_pass_cannot_downgrade_blocking_code_to_warning(code, passes):
+    from pydantic import ValidationError
+    from app.consultation.contracts import ReviewModelOutput
+    item = dict(criterion="fact_fidelity", code=code, severity="warning", target_kind="artifact", target_id="A1",
+                target_revision=1, field_path="/payload/clinical_basis", description="synthetic", fact_ids=[],
+                evidence_ids=[], responsible_stage="bianzheng", repairability="repairable", required_change="核对事实")
+    data = dict(verdict="pass", summary="synthetic", criteria=[dict(criterion="fact_fidelity", status="passed",
+                finding_indexes=[0], explanation="synthetic")], findings=[item], resolved_finding_ids=[],
+                resolution_evidence=[], question_proposals=[])
+    if passes:
+        assert ReviewModelOutput.model_validate(data).verdict == "pass"
+    else:
+        with pytest.raises(ValidationError, match="Pass conflicts"):
+            ReviewModelOutput.model_validate(data)
+
+
 def test_review_inventory_preserves_artifact_table_and_last_risk():
     import json
     from app.agents.runtime import _inventory_inputs
@@ -168,7 +187,8 @@ def test_blocking_nonrepairable_never_releases_draft(account, monkeypatch):
     response = chat(account)
     assert response.status_code == 200
     body = response.json()
-    assert body["response"] == engine.RESTRICTED
+    for title in ("## 辨证结果", "## 方剂知识对照", "## 本草核对", "## 安全说明"):
+        assert title in body["response"]
     assert not body.get("prescription_reference") and not body.get("consultation_notes")
 
 
@@ -209,6 +229,13 @@ def test_claim_links_and_multiple_risk_checks(account):
     source["supporting_fact_ids"] = [fact]
     data["artifacts"][0]["payload_sha256"] = digest(source)
     assert _claim_sources(data)["assessment", source["conclusion"]][0] == [fact]
+    source["clinical_basis"] = [dict(basis_id="chosen-basis", statement="合成测试的实际依据", supporting_fact_ids=[fact],
+                                     opposing_fact_ids=[], evidence_ids=[])]
+    data["artifacts"][0]["payload_sha256"] = digest(source)
+    assert _claim_sources(data, partial_assessment=("有限答复的重写说明", ["chosen-basis"]))[
+        "assessment", "有限答复的重写说明"][0] == [fact]
+    with pytest.raises(model.InvalidModelOutput):
+        _claim_sources(data, partial_assessment=("不能猜测引用", ["invented-basis"]))
     source["supporting_fact_ids"] = ["other-thread"]
     data["artifacts"][0]["payload_sha256"] = digest(source)
     with pytest.raises(model.InvalidModelOutput):

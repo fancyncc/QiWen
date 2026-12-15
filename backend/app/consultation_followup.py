@@ -257,7 +257,11 @@ def inquiry_progress(state: dict) -> dict:
             rounds = max(rounds, saved["n"])
         except sqlite3.OperationalError:
             pass  # Standalone legacy contract callers before database setup.
+    text = state.get("message", "")
+    final_requested = bool(rounds and re.search(r"(?:根据|结合|基于).{0,12}(?:已提供|已有|已经提供|上述|前面).{0,8}(?:资料|症状|信息|情况)", text)
+                           and re.search(r"整理|最终参考|最终答复|总结|收束", text))
     return {"answered_rounds": rounds, "maximum_routine_rounds": MAX_INQUIRY_ROUNDS,
+            "final_reference_requested": final_requested,
             "optional_questions_closed": rounds >= 1,
             "routine_questions_closed": rounds >= MAX_INQUIRY_ROUNDS,
             "instruction": "已答项不得重复；第二轮仅问影响候选选择的必要新项目并说明原因；预算耗尽保留缺项完成受限分析，安全门禁独立执行。"}
@@ -282,6 +286,8 @@ def convergence_reason(state: dict, artifact: dict) -> str:
         return "本会话两轮追问预算已用尽，安全缺项继续由门禁限制输出"
     if not can_converge(state, questions):
         return ""
+    if progress["final_reference_requested"]:
+        return "用户已要求根据现有资料整理受限参考，常规未知保留为局限，个人用药不得据此批准"
     remaining, repeated = repeated_questions(state, artifact)
     if repeated and not remaining:
         return "仅重复已答或已说明未知的观察项"

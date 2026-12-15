@@ -119,6 +119,7 @@ class AgentState(TypedDict):
     retry_validation: bool
     decision_protocol: str
     decision_failed: bool
+    prefetch_deferred: bool
     finalize_next: bool
 
 
@@ -277,6 +278,8 @@ async def run_agent_graph(
     max_steps: int,
     system_rules: str = "",
     bundle=None,
+    initial_tool_calls: list[dict] | None = None,
+    finalize_after_initial_tools: bool = False,
 ) -> AgentRun:
     """Run model -> tools -> model routing in a bounded LangGraph subgraph.
 
@@ -398,7 +401,7 @@ async def run_agent_graph(
                     # prefix. Validate the full index with a non-verdict schema.
                     # Reuse only measured exact bytes, never a guessed ratio.
                     if (not final_round or selection or not context or not enabled(3)
-                            or not current["observations"] or not RequestMeter(role).samples
+                            or not current["observations"] or not (RequestMeter(role).samples or initial_tool_calls)
                             or current["step"] + 1 >= max_steps):
                         raise
                     refs = list(json.loads(task)["input"]["artifact_refs"])
@@ -500,20 +503,29 @@ async def run_agent_graph(
     async def decide(current: AgentState) -> dict:
         nonlocal limitation
         clinical_specialist = (context and state.get("architecture_version")
-                               and state.get("identity_mode") == "clinical" and role in {"formula", "herb"})
-        can_handoff = clinical_specialist and bool(state.get("agent_artifacts", {}).get("bianzheng"))
+                               and state.get("identity_mode") == "clinical" and role in {"bianzheng", "formula", "herb"})
+        safe = state.get("safety_state", {})
+        assessment_handoff = (role == "bianzheng" and safe.get("subject_confirmed")
+                              and safe.get("subject") not in {None, "unknown", "other:未明确"}
+                              and state.get("symptoms") and state.get("preflight", {}).get("decision") in {"allow", "clarify"}
+                              and not state.get("preflight", {}).get("question_keys"))
+        can_handoff = clinical_specialist and (assessment_handoff or bool(state.get("agent_artifacts", {}).get("bianzheng")))
         # Capacity recovery still requires actual tool observations. A provider
         # outage may also occur on a specialist's first call, after assessment.
         # Both paths produce an explicit absence of approval, never a plan.
-        eligible = (clinical_specialist and not current["format_retries"] and current["step"]
+        eligible = (clinical_specialist and not current["format_retries"]
+                    and (current["step"] or initial_tool_calls and can_handoff)
                     and any(o.get("tool") in registry for o in current["observations"]))
         try:
             if not eligible and not can_handoff:
                 return await decide_once(current)
             remaining = context.budget.remaining()
-            reserve = (model.role_config("synthesis").timeout + 2 * model.role_config("reviewer").timeout
+            needs_summary = (role == "bianzheng" or state.get("partial_answer")
+                             or context.stage_limits.get("bianzheng") or context.stage_limits.get("formula"))
+            reserve = ((model.role_config("synthesis").timeout if needs_summary else 0) + 2 * model.role_config("reviewer").timeout
                        + (model.role_config("herb").timeout if role == "formula" else 0))
-            if model.MODEL_MODE == "mock" or remaining > reserve + model.role_config(role).timeout:
+            if (model.MODEL_MODE == "mock" or can_handoff and remaining > reserve
+                    or remaining > reserve + model.role_config(role).timeout):
                 if can_handoff and model.MODEL_MODE != "mock":
                     # Provider retries share this allowance. They cannot consume
                     # the time protected for synthesis and independent review.
@@ -522,6 +534,17 @@ async def run_agent_graph(
                 return await decide_once(current)
             limitation = "review_time_reserved"
         except ContextBudgetError:
+            if role == "reviewer" and initial_tool_calls and current["step"] == 0 and not current.get("prefetch_deferred"):
+                # A large package still needs the original index/read sequence.
+                # Defer only this planning input; a verdict must receive the
+                # full task and a successful, visible read again. Durable tool
+                # execution records remain intact and may be replayed.
+                visible[:] = initial_observations
+                context.stage_visible.pop(role, None)
+                diagnostic(state.get("run_id"), role, "review_prefetch_deferred", {"reason": "context_capacity"})
+                return {"messages": [dict(row) for row in messages], "observations": list(initial_observations),
+                        "calls": [], "decision": {}, "decision_failed": True, "prefetch_deferred": True,
+                        "finalize_next": False}
             if not eligible:
                 raise
             limitation = "context_capacity"
@@ -531,15 +554,44 @@ async def run_agent_graph(
                     and category in {"timeout", "connection", "upstream_unavailable", "rate_limited"}):
                 raise
             limitation = "provider_" + category
+        except model.InvalidModelOutput as exc:
+            if not (can_handoff and exc.validation.get("kind") in {
+                    "schema", "response_structure", "decision_choice", "native_structure"}):
+                raise
+            # The finite protocol repair has already failed. Reject that output
+            # completely; preserve real tool observations for limited synthesis
+            # and the same independent review, never an inferred replacement plan.
+            diagnostic(state.get("run_id"), role, "specialist_output_unavailable", {"validation": exc.validation})
+            limitation = "invalid_output"
         except TimeoutError:
             if not can_handoff:
                 raise
             limitation = "review_time_reserved"
+        return unavailable_result(current, limitation)
+
+    def unavailable_result(current, reason_code):
+        nonlocal limitation
+        limitation = reason_code
         context.check()
-        reason = ("本阶段模型整理未完成，成功查询的资料已保留，但不能据此确认个人用药。"
+        reason = ("本阶段未形成有效结果，未采用其结论；已确认资料与实际查询结果已保留，不能确认个人用药。"
+                  if limitation == "invalid_output" else
+                  "本阶段模型整理未完成，成功查询的资料已保留，但不能据此确认个人用药。"
                   if limitation.startswith("provider_") else "可用资料未能在本轮预算内核全，不能据此确认个人用药。")
-        limited = (dict(status="completed", plan=None, comparison=reason) if role == "formula" else
-                   dict(status="rejected", clinical_review=reason))
+        if role == "bianzheng":
+            # A failed model has no diagnosis to salvage. Preserve exact current
+            # fact references and tool observations, never its unvalidated draft.
+            from ..fact_catalog import catalog
+            basis = [dict(statement="已报告：" + (row.get("symptom") or row.get("entity", "")) + "。",
+                          supporting_fact_ids=[key], opposing_fact_ids=[], evidence_ids=[])
+                     for key, row in catalog(state).items() if "support" in row["allowed_usages"]][:6]
+            limited = dict(status="completed", conclusion="本轮尚不能确定具体证型，以下仅整理已确认表现与知识资料。",
+                           clinical_basis=basis,
+                           knowledge_answers=[dict(query_id=q["query_id"], question=q["question"],
+                               answer="本轮尚未取得足够依据，不能确认此项结论。", status="insufficient_evidence", evidence_ids=[])
+                               for q in state.get("knowledge_query_items", [])])
+        else:
+            limited = (dict(status="completed", plan=None, comparison=reason) if role == "formula" else
+                       dict(status="rejected", clinical_review=reason))
         limited.update(information_gap="evidence", uncertainties=[reason])
         diagnostic(state["run_id"], role, "incomplete_specialist", {"reason": limitation, "step": current["step"]})
         return {"decision": {"final": limited}, "calls": [], "decision_failed": False}
@@ -562,7 +614,19 @@ async def run_agent_graph(
             protocol = current["decision_protocol"]
         else:
             protocol = context.tool_protocol if context else current["decision_protocol"]
-            if protocol == "json":
+            if finalize_after_initial_tools and not current.get("prefetch_deferred"):
+                try:
+                    decision = await structured_decision(current, finish=True)
+                except model.InvalidModelOutput as exc:
+                    if current["format_retries"] >= 1 or step >= max_steps:
+                        raise
+                    spend_format_repair()
+                    return {"step": step, "decision_failed": True, "format_retries": current["format_retries"] + 1,
+                            "messages": [*current["messages"], {"role": "user", "content":
+                                "仅返回本阶段最终产物，不套用工具决策包装。保留真实事实及已取得证据，严格修正Schema错误。"
+                                + model.validation_feedback(exc.validation)}]}
+                protocol = "json"
+            elif protocol == "json":
                 try:
                     decision = await structured_decision(current)
                 except model.InvalidModelOutput as exc:
@@ -732,12 +796,16 @@ async def run_agent_graph(
                 scope_hint = ""
                 if role == "bianzheng":
                     from ..stage_acceptance import source_ids
+                    from ..fact_catalog import catalog
                     ids = source_ids(visible) | {d["id"] for d in state.get("docs", []) if d.get("id")}
                     scope_hint = ("所有层级evidence_ids仅可从下列已见编号中引用，列表为空时一律填[]。"
                                   "knowledge_answers必须逐一覆盖且仅覆盖指定query_id。没有文献支持时"
                                   "status填insufficient_evidence并说明缺口，禁止填写supported。"
                                   + json.dumps({"evidence_ids": sorted(ids), "query_ids": [
-                                      q["query_id"] for q in state.get("knowledge_query_items", [])]}, ensure_ascii=False))
+                                      q["query_id"] for q in state.get("knowledge_query_items", [])],
+                                      "allowed_historical_fact_ids": [key for key, row in catalog(state).items()
+                                                                      if "history" in row["allowed_usages"]]}, ensure_ascii=False)
+                                  + "historical_fact_ids仅取该历史目录；当前阴性症状只能作反证，不能写为历史，空目录填[]。")
                 return {"messages": [*current["messages"],
                                      {"role": "assistant", "content": json.dumps(final_value, ensure_ascii=False) if isinstance(final_value, dict) else str(final_value)},
                                       {"role": "user", "content": "上次最终结果未通过 JSON/Schema 校验。请修正失败字段并保留已有证据；返回严格符合系统 Schema 的单个 JSON 对象，字符串内换行必须转义。不要使用 Markdown、说明文字或思维链。"
@@ -800,8 +868,38 @@ async def run_agent_graph(
                 schema = after_inquiry_schema(output_schema, role=role)
                 return await regenerate_followup(feedback, schema)
 
-            artifact = await validate_followup(state, artifact, repair_followup, assessment=role == "bianzheng",
-                                               finalize=finalize_followup)
+            # A program-owned outage artifact contains facts, not a model's
+            # clinical hypothesis. Do not force another model call to invent a
+            # preliminary diagnosis. Schema, fact/source acceptance and terminal
+            # clinical review below still apply without exceptions.
+            if not (role == "bianzheng" and limitation):
+                try:
+                    if model.MODEL_MODE != "mock" and context and state.get("identity_mode") == "clinical":
+                        reserve = (model.role_config("synthesis").timeout + 2 * model.role_config("reviewer").timeout
+                                   + (model.role_config("herb").timeout if role == "formula" else 0))
+                        async with asyncio.timeout(max(.001, context.budget.remaining() - reserve)):
+                            artifact = await validate_followup(state, artifact, repair_followup, assessment=role == "bianzheng",
+                                                               finalize=finalize_followup)
+                    else:
+                        artifact = await validate_followup(state, artifact, repair_followup, assessment=role == "bianzheng",
+                                                           finalize=finalize_followup)
+                except (model.ModelServiceError, model.InvalidModelOutput, ContextBudgetError, TimeoutError) as exc:
+                    safe = state.get("safety_state", {})
+                    category = model.failure_details(exc)["category"] if isinstance(exc, model.ModelServiceError) else None
+                    if (not context or not state.get("architecture_version") or state.get("identity_mode") != "clinical"
+                            or not safe.get("subject_confirmed") or safe.get("subject") in {None, "unknown", "other:未明确"}
+                            or not state.get("symptoms")
+                            or state.get("preflight", {}).get("decision") not in {"allow", "clarify"}
+                            or state.get("preflight", {}).get("question_keys")
+                            or not any(o.get("tool") in registry for o in current["observations"])
+                            or isinstance(exc, model.InvalidModelOutput) and exc.validation.get("kind") not in {
+                                "schema", "response_structure", "decision_choice", "native_structure"}
+                            or isinstance(exc, model.ModelServiceError) and category not in {
+                                "timeout", "connection", "upstream_unavailable", "rate_limited"}):
+                        raise
+                    reason = ("provider_" + category if category else "invalid_output" if isinstance(exc, model.InvalidModelOutput)
+                              else "context_capacity" if isinstance(exc, ContextBudgetError) else "review_time_reserved")
+                    artifact = output_schema.model_validate(unavailable_result(current, reason)["decision"]["final"]).model_dump()
             from ..stage_acceptance import evaluate_stage, StageRejected
             if model.MODEL_MODE == "mock":
                 visible[:] = current["observations"]
@@ -818,7 +916,7 @@ async def run_agent_graph(
                 if repairable and current["format_retries"] < 1 and current["step"] < max_steps:
                     spend_format_repair()
                     allowed = source_ids(visible) | {doc["id"] for doc in state.get("docs", []) if doc.get("id")}
-                    feedback = {"reason_codes": receipt["reasons"], "field_paths": ["/supporting_fact_ids", "/opposing_fact_ids", "/evidence_ids"],
+                    feedback = {"reason_codes": receipt["reasons"], "field_paths": ["/supporting_fact_ids", "/opposing_fact_ids", "/historical_fact_ids", "/evidence_ids"],
                                 "previously_visible_evidence_ids": sorted(allowed),
                                 "instruction": "依据当前仍可见的实际证据重新生成完整产物。事实用途见事实引用目录。"
                                 "不得把工具调用编号、患者事实或候选名称当证据编号。证据不足须明确限制，不保留无依据结论。"}
@@ -830,7 +928,7 @@ async def run_agent_graph(
                             feedback["instruction"] += "knowledge_answers须逐项覆盖required_query_ids且不重复；无可见来源时明确证据不足，不得编造引用。"
                         feedback["allowed_fact_ids"] = {
                             field: [key for key, row in facts.items() if usage in row["allowed_usages"]]
-                            for field, usage in (("supporting_fact_ids", "support"), ("opposing_fact_ids", "opposition"))}
+                            for field, usage in (("supporting_fact_ids", "support"), ("opposing_fact_ids", "opposition"), ("historical_fact_ids", "history"))}
                     return {"messages": [*current["messages"], {"role": "user", "content": json.dumps(feedback, ensure_ascii=False, separators=(",", ":"))}],
                             "format_retries": current["format_retries"] + 1, "retry_validation": True}
                 if context:
@@ -849,7 +947,9 @@ async def run_agent_graph(
     graph.add_node("model", decide)
     graph.add_node("tools", execute_tools)
     graph.add_node("validate", validate)
-    graph.add_edge(START, "model")
+    # Workflow-owned mandatory reads use the same registry, permission checks,
+    # physical-attempt ledger and tool budget as a model-selected read.
+    graph.add_edge(START, "tools" if initial_tool_calls else "model")
     graph.add_conditional_edges("model", route, {"tools": "tools", "validate": "validate", "retry": "model"})
     graph.add_edge("tools", "model")
     graph.add_conditional_edges("validate", lambda current: "retry" if current.get("retry_validation") else "done",
@@ -858,9 +958,9 @@ async def run_agent_graph(
     try:
         result = await graph.compile(checkpointer=False).ainvoke(
             {"messages": messages, "observations": initial_observations, "trace": list(initial_observations), "repeats": {}, "step": 0,
-             "decision": {}, "calls": [], "output": {}, "format_retries": context.agent_decisions.get(format_key, 0) if context else 0, "retry_validation": False,
+             "decision": {}, "calls": initial_tool_calls or [], "output": {}, "format_retries": context.agent_decisions.get(format_key, 0) if context else 0, "retry_validation": False,
              "decision_protocol": context.tool_protocol if context else ("json" if model.TOOL_PROTOCOL == "json" else "native"),
-             "decision_failed": False, "finalize_next": False},
+             "decision_failed": False, "finalize_next": finalize_after_initial_tools, "prefetch_deferred": False},
             config={"recursion_limit": max(2, 2 * max_steps + 2)},
         )
     except Exception as exc:

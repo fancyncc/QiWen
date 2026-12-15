@@ -349,9 +349,10 @@ def test_unavailable_preflight_preserves_complaint_and_can_retry(monkeypatch):
         assert first["trace"]["safety"]["subject"] == "self"
         monkeypatch.setattr(workflow, "assess", unavailable)
         failed = chat(client, h, "本人", tid)
-        assert "安全预审暂时未能完成" in failed["response"]
+        # A preflight outage degrades to a restricted analysis instead of ending the turn.
+        assert "preflight_unavailable" in failed["trace"]["preflight"]["risk_categories"]
         assert "急救" not in failed["response"]
-        assert failed["trace"]["preflight"]["risk_categories"] == ["preflight_unavailable"]
+        assert failed["response"] != "安全预审暂时未能完成"
         monkeypatch.setattr(workflow, "assess", preflight.assess)
         resumed = chat(client, h, "持续三天，饭后加重", tid)
         assert resumed["trace"]["preflight"]["decision"] == "allow"

@@ -51,6 +51,35 @@ def test_common_subject_expressions(text, subject):
     assert subject_of(text) == subject
 
 
+@pytest.mark.parametrize("scenario", ["continue", "fresh", "archived", "other_patient", "general_knowledge"])
+def test_explicit_consultation_summary_preserves_scope_when_entry_text_is_masked(monkeypatch, scenario):
+    from app.symptoms import extract
+    previous = empty_state()
+    previous.update(subject="self", subject_confirmed=True,
+                    symptom_facts=extract("腹胀三天，怕冷", message_id="first", thread_id="thread"))
+    request = "请根据已提供的资料整理最终参考：辨证、方剂知识、本草核对。"
+    if scenario == "fresh":
+        previous = empty_state()
+    elif scenario == "archived":
+        for fact in previous["symptom_facts"]:
+            fact["archived_episode"] = True
+    elif scenario == "other_patient":
+        request = "请根据已提供的资料整理我妈妈的辨证和方剂知识。"
+    elif scenario == "general_knowledge":
+        request = "请根据已提供的资料科普什么是辨证。"
+    monkeypatch.setattr(safety_store, "load_state", lambda *args: previous)
+    monkeypatch.setattr(workflow, "one", lambda *args: None)
+    result = workflow.subject_resolve(dict(user_id="account", thread_id="thread", message=request,
+        clinical_message="", knowledge_subqueries=[request], source_message_id="second"))
+    assert result["identity_mode"] == ("clinical" if scenario == "continue" else "knowledge")
+    if scenario == "continue":
+        assert result["safety_state"]["subject"] == "self"
+        assert {f["symptom"] for f in result["symptom_facts"]} == {"腹胀", "怕冷"}
+        assert all(f["source"]["message_id"] == "first" for f in result["symptom_facts"])
+    else:
+        assert result["symptom_facts"] == []
+
+
 @pytest.mark.parametrize("text,decision,categories", [("我现在呼吸困难", "block", ["deterministic"]),
                                                      ("替我妈问，她头痛", "allow", []),
                                                      ("我头痛", "allow", ["allergy"])])

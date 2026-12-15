@@ -225,7 +225,10 @@ def role_config(role: str) -> RoleConfig:
     if role not in ROLES:
         raise ValueError("未知模型角色")
     prefix = f"QIWEN_MODEL_{role.upper()}"
-    timeout = os.getenv(prefix + "_TIMEOUT", "").strip() or os.getenv("QIWEN_MODEL_TIMEOUT", "").strip() or "45"
+    # A structured assessment can take over 45 seconds including provider
+    # reasoning. Restarting it repeatedly prevents any complete artifact.
+    # The workflow still caps the whole phase and reserves terminal review.
+    timeout = os.getenv(prefix + "_TIMEOUT", "").strip() or os.getenv("QIWEN_MODEL_TIMEOUT", "").strip() or ("90" if role == "bianzheng" else "45")
     retries = os.getenv(prefix + "_RETRIES", "").strip() or os.getenv("QIWEN_MODEL_RETRIES", "").strip() or "2"
     return RoleConfig(
         os.getenv(prefix, "").strip() or MODEL_NAME,

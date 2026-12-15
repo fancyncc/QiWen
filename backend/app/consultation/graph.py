@@ -1,10 +1,19 @@
 """Workflow owns every normal, pause, repair and release edge."""
+import asyncio
+
 from langgraph.graph import StateGraph, START, END
 
+from .. import model
+from ..context import ContextBudgetError
+from ..run_budget import RunBudgetExceeded
+from ..stage_acceptance import StageRejected
 from .contracts import ARCHITECTURE, ORDER
 from . import state as execution
+from .state import bundle, publish_context
 from .tasks import prepare_stage, advance, repair_destination
 from .artifacts import execute_expert
+
+STAGE_LABELS = {"bianzheng": "辨证", "formula": "方剂", "herb": "本草"}
 
 
 def build(workflow):
@@ -34,7 +43,30 @@ def build(workflow):
         async def execute(state):
             prepared = prepare_stage(state, stage)
             current = {**state, **prepared}
-            result = await execute_expert(current, stage, specialist)
+            try:
+                result = await execute_expert(current, stage, specialist)
+            except (asyncio.CancelledError, StageRejected, RunBudgetExceeded, ContextBudgetError):
+                raise
+            except Exception as exc:
+                # A specialist outage still owes the user the perspectives that
+                # did run, with explicit safety limits, instead of no answer.
+                from ..verification.engine import degradable, limited_release
+                if not degradable(exc):
+                    raise
+                from ..conversation_store import diagnostic
+                diagnostic(state.get("run_id"), stage, "stage_failure",
+                           {"error_type": type(exc).__name__, "failure": model.failure_details(exc)})
+                try:
+                    failed = bundle(current)
+                except Exception:
+                    raise exc
+                failed["cursor"]["stage_status"] = "failed"
+                publish_context(failed)
+                limited = limited_release(current, failed, reason_code="stage_failed",
+                                          details=[f"{STAGE_LABELS.get(stage, stage)}阶段未能完成，本轮仅整理已取得的资料。"])
+                if limited is None:
+                    raise
+                return {**prepared, **limited}
             data = result["workflow_state"]
             if data["cursor"]["stage_status"] == "completed":
                 advance(current, data)
@@ -50,6 +82,8 @@ def build(workflow):
     def after_professional(stage):
         successor = ORDER[ORDER.index(stage) + 1]
         def route(state):
+            if state.get("agent_stop") == "limited":
+                return "limited"
             cursor = state["workflow_state"]["cursor"]
             if cursor["stage_status"] == "awaiting_input" and cursor["current_stage"] == stage:
                 return "auxiliary"
@@ -86,7 +120,8 @@ def build(workflow):
                                 {"diagnose": "workflow_start", "knowledge": "workflow_start", "end": "auxiliary"})
     graph.add_conditional_edges("workflow_start", enter, {"auxiliary": "auxiliary", ORDER[0]: ORDER[0]})
     for stage, successor in zip(ORDER[:3], ORDER[1:]):
-        graph.add_conditional_edges(stage, after_professional(stage), {successor: successor, "auxiliary": "auxiliary"})
+        graph.add_conditional_edges(stage, after_professional(stage),
+                                    {successor: successor, "auxiliary": "auxiliary", "limited": "context_budget"})
     graph.add_conditional_edges("reviewer", after_review, {name: name for name in [*ORDER, "context_budget"]})
     graph.add_edge("auxiliary", "context_budget")
     graph.add_edge("context_budget", "episode_write")

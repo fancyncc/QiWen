@@ -47,22 +47,26 @@ async def search_classics(state: dict, args: SearchArgs) -> dict:
     from ..evidence_planning import requirement, enrich_plan
     need = requirement(state, args.query)
     plan = knowledge_plan(args.query) if not clinical else search_plan(state)
-    if clinical:
-        for attempt in range(min(2, state.get("search_attempts", 0)), 3):
-            plan = search_plan(state, attempt=attempt)
-            key = retrieval_cache_key(plan)
-            previous = context.retrieval_cache.get(key) if context else None
-            if not previous or previous[1].get("outcome") != "no_match" or not previous[1].get("retryable", True):
-                break
     if context and (context.retrieval_terminal or context.retrieval_deadline is not None and context.retrieval_deadline <= time.monotonic()):
         plan = {**plan, "evidence_requirement": need.model_dump()}
     else:
         plan = await enrich_plan(state, plan, need)
+    # Probe exactly the plan that retrieval caches, including source constraints
+    # and the selected strategy. The undecorated baseline has a different key.
+    constraints = {key: plan[key] for key in ("evidence_requirement", "retriever_strategy") if key in plan}
+    start_attempt = 0
+    if clinical:
+        for start_attempt in range(3):
+            candidate = {**search_plan(state, attempt=start_attempt), **constraints}
+            previous = context.retrieval_cache.get(retrieval_cache_key(candidate)) if context else None
+            plan = candidate
+            if not previous or previous[1].get("outcome") != "no_match" or not previous[1].get("retryable", False):
+                break
     coverage_plan = dict(plan)
     attempts, seen, collected = [], set(), {}
     trace = {"outcome": "no_match", "warning": "", "retryable": False}
     rows = []
-    for attempt in range(3):
+    for attempt in range(start_attempt, 3):
         key = (plan["keyword_query"], plan["semantic_query"])
         if key in seen:
             break
@@ -81,7 +85,7 @@ async def search_classics(state: dict, args: SearchArgs) -> dict:
             continue
         if rows or trace.get("outcome") != "no_match" or not trace.get("retryable", False) or not clinical:
             break
-        plan = {**search_plan(state, attempt=attempt + 1), "evidence_requirement": need.model_dump()}
+        plan = {**search_plan(state, attempt=attempt + 1), **constraints}
     trace = {**trace, "query_attempts": attempts}
     if trace.get("coverage", {}).get("missing_objects"):
         trace["warning"] = (trace.get("warning", "") + " 比较对象的证据尚不完整，不能用已命中对象替代缺失对象。 ").strip()

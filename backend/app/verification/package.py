@@ -33,6 +33,7 @@ def sections_for(body, refs, kind):
         if not content:
             continue
         section_kind = ("assessment" if "辨证" in title else "formula" if "处方" in title or "方剂" in title else "herb" if "本草" in title
+                        else "non_drug" if "非药物" in title else "guidance" if "就医" in title else "limitations" if "尚待确认" in title
                         else "citations" if "出处" in title else "notice" if "安全" in title else "question" if kind == "clarification"
                         else "requirements" if kind == "requirements" else "knowledge" if kind == "knowledge" else "notice")
         sections.append(AnswerSection(section_id="section_" + str(len(sections) + 1), kind=section_kind,
@@ -79,7 +80,7 @@ def comparison_rows(data):
             yield line, check.evidence_ids
 
 
-def _claim_sources(data, partial_source=None):
+def _claim_sources(data, partial_source=None, partial_assessment=None):
     """Index only complete, verbatim source blocks. Never infer support from keywords."""
     facts = {row["fact_id"] for row in data["facts"]}
     evidence = {row["evidence_id"] for row in data["evidence"]}
@@ -98,6 +99,18 @@ def _claim_sources(data, partial_source=None):
             if sources.setdefault(key, value) != value:
                 sources[key] = None
         if artifact.expert == "bianzheng":
+            if partial_assessment:
+                text, selected = partial_assessment
+                basis = {row["basis_id"]: row for row in payload.get("clinical_basis", [])}
+                if not set(selected) <= basis.keys():
+                    raise model.InvalidModelOutput("Partial summary references unknown frozen basis")
+                # The summary also consumes the frozen assessment/conclusion,
+                # whose explicit references must survive selecting fewer bullets.
+                # No identities are inferred from prose or supplied by the model.
+                refs = {key: list(dict.fromkeys([*payload.get(key, []),
+                        *(identifier for selected_id in selected for identifier in basis[selected_id].get(key, []))]))
+                        for key in ("supporting_fact_ids", "opposing_fact_ids", "evidence_ids")}
+                add("assessment", text, refs)
             for row in payload.get("clinical_basis", []):
                 add("assessment", "- " + row["statement"], row)
             for row in payload.get("differentials", []):
@@ -119,6 +132,10 @@ def _claim_sources(data, partial_source=None):
             add("herb", payload.get("clinical_review"), {})
             for line, ids in comparison_rows(data):
                 add("herb", line, {}, ids)
+            if partial_source:
+                from .partial import knowledge_rows
+                for line, ids in knowledge_rows(data, partial_source):
+                    add("herb", line, {}, ids)
     return sources
 
 
@@ -127,7 +144,9 @@ def freeze(state, data, *, template_id=None):
     refs = [artifact_ref(a) for a in active_artifacts(data)]
     candidate = None if state.get("partial_answer") else data.get("candidate")
     if template_id:
-        kind = "requirements" if state.get("intent_type") == "requirements" else "clarification" if state.get("intent_type") in {"consult", "safety_advisory"} else "risk_notice"
+        kind = ("requirements" if state.get("intent_type") == "requirements"
+                else "clinical_analysis" if template_id == "limited_v1"
+                else "clarification" if state.get("intent_type") in {"consult", "safety_advisory"} else "risk_notice")
     else:
         kind = "knowledge" if state.get("identity_mode") == "knowledge" else "formula_reference"
     presentation = build_presentation(state, {"mode": "multi", "events": []})
@@ -149,13 +168,18 @@ def freeze(state, data, *, template_id=None):
         raise model.InvalidModelOutput("Empty final answer")
     body = render_sections(sections)
     notes = [] if template_id else [{**note, "summary": note.get("summary") or note.get("content", "")} for note in state.get("consultation_notes", [])]
+    warnings = presentation.get("safety_warnings", [])
+    if template_id == "limited_v1" and not warnings:
+        from ..workflow import public_safety_warnings
+        warnings = public_safety_warnings(state)
     view = _validated_presentation(sections=sections, diagnosis_details=presentation.get("diagnosis_details"),
         prescription_reference=presentation.get("prescription_reference") if not template_id else None,
-        safety_warnings=presentation.get("safety_warnings", []) if not template_id else [],
+        safety_warnings=([] if template_id and template_id != "limited_v1" else warnings),
         compatibility=CompatibilityView.model_validate(presentation.get("compatibility") or {"status": "not_checked"}) if not template_id else CompatibilityView(status="not_checked"),
         notes=[ClinicalNote.model_validate(note) for note in notes])
     claims = []
-    sources = {} if template_id else _claim_sources(data, state.get("partial_source"))
+    summary = (state["partial_answer_text"], state.get("partial_basis_ids", [])) if state.get("partial_answer_text") else None
+    sources = {} if template_id else _claim_sources(data, state.get("partial_source"), summary)
     for section in sections:
         # Every sentence is visible to terminal review, including sentences the
         # generating model never volunteered as claims.
@@ -167,7 +191,7 @@ def freeze(state, data, *, template_id=None):
             line = section.content[begin:end if end >= 0 else None].strip()
             fact_ids, evidence_ids, origins = sources.get((section.kind, line)) or ([], [], refs)
             claims.append(ClaimRecord(claim_id="claim_" + str(len(claims) + 1), section_id=section.section_id, start_char=match.start(), end_char=match.end(),
-                kind="formula_composition" if section.kind == "formula" else "safety_statement" if section.kind == "notice"
+                kind=("source_statement" if state.get("partial_source") else "formula_composition") if section.kind == "formula" else "safety_statement" if section.kind == "notice"
                 else "source_statement" if section.kind == "citations" else "clinical_inference",
                 fact_ids=fact_ids, evidence_ids=evidence_ids, artifact_refs=origins))
     context = model.invocation.get()

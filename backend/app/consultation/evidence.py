@@ -71,11 +71,18 @@ def fact_records(state):
                         quote=local_quote, start_char=start, end_char=start + len(local_quote), collected_at=source.collected_at))
             if not sources:
                 raise model.InvalidModelOutput("Attachment fact lacks a verifiable upload quote")
+        value = item.get("details") or item.get("symptom") or item.get("entity", "")
+        if item.get("category", "symptom") == "symptom":
+            parts = [value]
+            for key, label in (("duration_text", "时长"), ("timing_text", "时段"), ("degree_text", "程度"), ("trend_text", "变化")):
+                if item.get(key) and item[key] not in value:
+                    parts.append(label + item[key])
+            value = "；".join(parts)
         records[fact_id] = FactRecord(fact_id=fact_id, fact_version_id=item.get("fact_version_id"), logical_fact_id=item.get("fact_id"), version_no=item.get("version_no"), category=item.get("category", "symptom"),
             entity=item.get("entity") or item.get("symptom", ""), subject=item["subject"],
             assertion=item.get("assertion", "uncertain"), temporal_scope=item.get("temporal_scope") or item.get("time_scope", "unknown"),
             confirmation="user_confirmed" if kind == "confirmed_profile" else "pending" if item.get("confirmation") == "unconfirmed" else "explicit",
-            value_text=item.get("details") or item.get("symptom") or item.get("entity", ""), sources=sources)
+            value_text=value, sources=sources)
     if len(records) > 256:
         raise ValueError("Fact snapshot exceeds contract capacity")
     return list(records.values())

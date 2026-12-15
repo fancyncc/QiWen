@@ -89,7 +89,7 @@ def ask(state):
     return multi.pause_for_answer(state, "bianzheng", artifact, AgentRun(artifact, [], []))
 
 
-@pytest.mark.parametrize("exit_kind", ["urgent", "clarify", "unavailable"])
+@pytest.mark.parametrize("exit_kind", ["urgent", "clarify"])
 def test_gate_preserves_current_answer_and_never_republishes_old_questions(account, monkeypatch, exit_kind):
     async def specialist(state):
         return ask(state)
@@ -102,12 +102,10 @@ def test_gate_preserves_current_answer_and_never_republishes_old_questions(accou
     else:
         reply = REPLY
         async def gate(*args, **kwargs):
-            if exit_kind == "unavailable":
-                raise RuntimeError("synthetic upstream failure")
             return {"decision": "clarify", "risk_categories": ["medication"], "question_keys": ["model_details"],
                     "required_questions": [], "reason": "synthetic required safety detail"}
         monkeypatch.setattr(workflow, "assess", gate)
-        expected = "安全预审暂时未能完成" if exit_kind == "unavailable" else "需要先确认安全资料"
+        expected = "需要先确认安全资料"
     stopped = post(account, reply, tid)
     assert expected in stopped["response"]
     assert QUESTIONS[0] not in stopped["response"]
@@ -120,6 +118,25 @@ def test_gate_preserves_current_answer_and_never_republishes_old_questions(accou
     assert len({r["answer_message_id"] for r in saved["inquiry_answers"]}) == len(saved["inquiry_answers"])
     assert any("cold_intolerance" in r["topics"] for r in saved["inquiry_observations"])
     assert stopped["verification"]["main_chain_completed"] is False
+
+
+def test_preflight_outage_keeps_the_consultation_and_its_answer(account, monkeypatch):
+    async def specialist(state):
+        return ask(state)
+    monkeypatch.setattr(multi, "bianzheng_agent", specialist)
+    first = post(account, "本人失眠三天，白天疲劳")
+    tid = first["thread_id"]
+    async def gate(*args, **kwargs):
+        raise RuntimeError("synthetic upstream failure")
+    monkeypatch.setattr(workflow, "assess", gate)
+    stopped = post(account, REPLY, tid)
+    # A preflight outage no longer ends the turn with an empty notice.
+    assert "preflight_unavailable" in stopped["trace"]["preflight"]["risk_categories"]
+    assert "安全预审暂时未能完成" not in stopped["response"]
+    assert stopped["intent_type"] != "safety_rejected"
+    assert stopped["response"]
+    saved = safety_store.load_state(account[2], tid)["clinical"]["self"]
+    assert saved["inquiry_answers"][-1]["answer"] == REPLY
 
 
 def test_screenshot_three_turn_chain_consumes_answers_and_reaches_review(account, monkeypatch):

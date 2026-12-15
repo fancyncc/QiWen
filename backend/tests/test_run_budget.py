@@ -229,7 +229,10 @@ def test_workflow_nodes_share_retrieval_and_revision_limits(node, resource):
 @pytest.mark.parametrize("mode", ["fixed", "multi"])
 def test_budget_failure_is_persisted_without_final_answer_or_new_facts(monkeypatch, mode):
     requests = []
-    configure(monkeypatch, lambda request: requests.append(True) or httpx.Response(503))
+    # The app can also process a prior run's queued summary. Its separate
+    # InvocationContext must not be counted as this chat's provider retry.
+    configure(monkeypatch, lambda request: requests.append(
+        model.invocation.get().run_id if model.invocation.get() else None) or httpx.Response(503))
     monkeypatch.setattr(workflow, "MODEL_MODE", "openai_compatible")
     monkeypatch.setenv("QIWEN_RUN_MAX_MODEL_REQUESTS", "1")
     with TestClient(app) as client:
@@ -244,7 +247,7 @@ def test_budget_failure_is_persisted_without_final_answer_or_new_facts(monkeypat
         saved = client.get(f"/api/runs/{run_id}", headers=headers).json()
         assert saved["status"] == "failed"
         assert saved["telemetry"]["stop_reason"] == {"code": "budget_exhausted", "resource": "model_requests"}
-        assert saved["telemetry"]["budget"]["used"]["model_requests"] == len(requests) == 1
+        assert saved["telemetry"]["budget"]["used"]["model_requests"] == requests.count(run_id) == 1
         events = client.get(f"/api/runs/{run_id}/events", headers=headers).json()
         assert events[-1]["type"] == "run.failed"
         assert events[-1]["payload"]["stop_reason"] == saved["telemetry"]["stop_reason"]

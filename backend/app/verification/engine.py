@@ -13,6 +13,8 @@ from .. import model
 from ..db import connection, now
 from ..prescription import fingerprint
 from ..stage_acceptance import StageRejected
+from ..run_budget import RunBudgetExceeded
+from ..context import ContextBudgetError
 from ..consultation.contracts import *
 from ..consultation import store
 from ..consultation.state import bundle, start, emit, publish_context
@@ -26,6 +28,7 @@ from .package import freeze, build_package, artifact_manifest, evidence_manifest
 
 RESTRICTED = "本轮结果尚未通过完整审查核验，药材清单已隐藏，暂不提供具体治疗方案、药材组成或剂量。请由执业中医师结合实际情况复核。"
 UNAVAILABLE = "问答服务暂不可用，本轮未提供治疗建议，请稍后重试。"
+LIMITED_TEMPLATE = "limited_v1"
 
 
 def _questions(state, data, proposals=None, attempt_id=None):
@@ -97,15 +100,18 @@ def _release(state, data, package, attempt, *, main):
     reference = draft.presentation_payload.prescription_reference
     personal = bool(main and reference and draft.candidate_id and state.get("compatibility_check", {}).get("personal_plan_approved")
                     and state.get("prescription_review", {}).get("approved") and not state.get("safety_errors"))
+    limited = bool(draft.result_kind == "clinical_analysis" or (main and (
+        state.get("analysis_only") or state.get("preliminary_analysis")
+        or any(a.artifact_status == "insufficient_evidence" for a in package.artifacts))))
     status = ("awaiting_input" if draft.result_kind == "clarification" else "blocked_notice" if draft.result_kind == "risk_notice"
-              else "limited" if main and (state.get("analysis_only") or state.get("preliminary_analysis")
-                   or draft.result_kind == "clinical_analysis" or any(a.artifact_status == "insufficient_evidence" for a in package.artifacts)) else "complete")
+              else "limited" if limited else "complete")
     permit = ReleasePermit(permit_id=permit_id, run_id=state["run_id"], acceptance_id=decision.acceptance_id,
         answer_candidate_id=draft.answer_candidate_id, review_attempt_id=attempt.review_attempt_id,
         package_sha256=package.package_sha256, scope_sha256=draft.scope_sha256, draft_sha256=draft.content_sha256,
         candidate_id=draft.candidate_id, candidate_sha256=draft.candidate_sha256,
         artifact_manifest_sha256=artifact_manifest(data), evidence_manifest_sha256=evidence_manifest(data),
-        result_kind=draft.result_kind, release_status=status, capabilities=ReleaseCapabilities(show_assessment=main and state.get("identity_mode") == "clinical",
+        result_kind=draft.result_kind, release_status=status, capabilities=ReleaseCapabilities(
+            show_assessment=state.get("identity_mode") == "clinical" and (main or draft.result_kind == "clinical_analysis"),
             show_formula_reference=bool(reference), show_verified_dosage=bool(reference and any(h.dosage.min is not None for h in reference.herbs)),
             show_personal_plan=personal), status="issued", issued_at=now(), consumed_at=None)
     if main:
@@ -208,14 +214,26 @@ def _repair(state, data, package, attempt, blocking):
         return None
     ranking = {"bianzheng": 0, "formula": 1, "herb": 2, "synthesis": 3}
     target = min((f["responsible_stage"] for f in blocking), key=ranking.get)
+    draft_only = bool(state.get("partial_answer") and not package.candidate and all(
+        f["target_kind"] == "draft" and f["target_id"] == package.draft.draft_id and f["code"] in {
+            "fabricated_fact", "negation_misread", "citation_not_found", "citation_not_supporting", "claim_coverage_missing",
+            "assessment_conflict", "summary_distortion", "goal_not_answered", "unsupported_selection"} for f in blocking))
+    if draft_only:
+        # Correct only the rejected presentation. Source artifacts and patient
+        # facts remain immutable and the entire new draft is independently read.
+        target = "synthesis"
     # Candidate safety/source/dose problems always return through formula, then
     # herb, then review, as in the original multi-agent repair chain.
     if any(f["code"] in {"known_allergy", "compatibility_conflict", "known_special_risk", "composition_mismatch", "unsupported_selection",
-                         "dose_source_missing", "dose_source_mismatch", "candidate_hash_mismatch"} for f in blocking):
+                         "dose_source_missing", "dose_source_mismatch", "candidate_hash_mismatch"}
+           and not (draft_only and f["code"] == "unsupported_selection") for f in blocking):
         target = min([target, "formula"], key=ranking.get)
     if state.get("partial_answer"):
         roles = ("bianzheng", "formula", "herb", "synthesis")[ranking[target]:] + ("reviewer", "reviewer")
-        if (context.budget.remaining() <= sum(model.role_config(role).timeout for role in roles)
+        reserve = sum(model.role_config(role).timeout for role in roles)
+        if draft_only:
+            reserve = model.role_config("synthesis").timeout + model.role_config("reviewer").timeout + 5
+        if (context.budget.remaining() <= reserve
                 or context.budget.limits["model_requests"] - context.budget.used["model_requests"] < len(roles)):
             from ..conversation_store import diagnostic
             diagnostic(state["run_id"], "reviewer", "partial_repair_unavailable", {"target": target})
@@ -265,7 +283,8 @@ def _repair(state, data, package, attempt, blocking):
         "trigger": "review_repair", "repair_round": ticket.repair_round})
     publish_context(data)
     raw_artifacts = {key: value for key, value in state.get("agent_artifacts", {}).items() if key in ORDER and ORDER.index(key) < ranking[target]}
-    return {"workflow_state": data, "agent_artifacts": raw_artifacts, "safety_errors": [f["description"] for f in blocking],
+    return {"workflow_state": data, "agent_artifacts": raw_artifacts,
+        "safety_errors": state.get("safety_errors", []) if draft_only else [f["description"] for f in blocking],
         "safety_findings": [], "reviewer_approved": False, "response": "", "consultation_notes": [], "verification": {},
         "partial_answer": bool(state.get("partial_answer")), "partial_source": None,
         "plan_candidate_id": data["candidate"]["candidate_id"] if data.get("candidate") else None,
@@ -281,6 +300,7 @@ async def execute_review(state):
     node_token = model.current_node.set("reviewer")
     data = bundle(state)
     attempt = None
+    current = dict(state)
     try:
         current = {**state, **synthesize_agents(state)}
         from ..profile_versions import propose
@@ -324,7 +344,11 @@ async def execute_review(state):
             finding_ids=[f.finding_id for f in findings], tool_observation_ids=[], failure_code=None, started_at=now(), finished_at=None)
         store.save_attempt(attempt)
         emit("verification.started", {"review_attempt_id": attempt.review_attempt_id, "draft_id": draft.draft_id, "review_mode": "agent", "attempt_index": index})
-        result = await agent.review(package, current, data["limits"]["review_steps"], data["limits"]["review_tools"])
+        # Leave time to commit an explicit safe notice if provider retries or
+        # repeated review decisions cannot finish. Never release the draft then.
+        allowance = min(2 * model.role_config("reviewer").timeout, max(.001, model.invocation.get().budget.remaining() - 5))
+        async with asyncio.timeout(allowance):
+            result = await agent.review(package, current, data["limits"]["review_steps"], data["limits"]["review_tools"])
         model.invocation.get().check()
         report = ReviewModelOutput.model_validate(result.output)
         blocking = _apply_report(current, data, package, attempt, report)
@@ -364,6 +388,12 @@ async def execute_review(state):
                 current.update(intent_type="consult", clarification_stage="reviewer", pending_question="\n".join(raw["questions"]),
                                **pending_inquiry(current, raw, "reviewer"))
                 return {**current, **finish_auxiliary({**current, "workflow_state": data})}
+        blocking_findings = [f for f in data["findings"] if f["blocks_release"] and f["status"] != "resolved"]
+        limited = limited_release(current, data, reason_code="review_rejected",
+                                  details=[f["description"] for f in blocking_findings],
+                                  blocked={f["target_id"] for f in blocking_findings if f["target_kind"] == "artifact"})
+        if limited is not None:
+            return limited
         decision = _decision(current, data, package, attempt, "restrict", template_id="restricted_v1")
         _record_decision(current, data, decision)
         current.update(intent_type="safety_rejected", response=RESTRICTED, consultation_notes=[], safety_errors=["审核验收未通过"])
@@ -378,21 +408,45 @@ async def execute_review(state):
                 "elapsed_ms": round((time.monotonic() - started) * 1000)})
         data["cursor"]["stage_status"] = "failed"
         publish_context(data)
-        if (attempt is not None and attempt.execution_status == "running" and current.get("partial_answer")
-                and isinstance(exc, (model.InvalidModelOutput, model.ModelServiceError))):
-            # Preserve the failed attempt. A separate notice may be published,
-            # never the invalid report, draft, candidate or specialist notes.
+        # A reviewer outage is not a reason to answer nothing: publish the
+        # restricted three-perspective summary with explicit safety limits.
+        if degradable(exc):
             from ..conversation_store import diagnostic
             from ..failure_trace import origin
-            diagnostic(state["run_id"], "reviewer", "partial_review_failure",
+            diagnostic(state["run_id"], "reviewer", "limited_fallback",
                        {"origin": origin(exc), "validation": getattr(exc, "validation", {}),
                         "failure": model.failure_details(exc)})
-            current.update(intent_type="safety_rejected", response=RESTRICTED, consultation_notes=[],
-                           safety_errors=["有限答复审核未完成"], workflow_state=data)
-            return {**current, **finish_auxiliary(current, template_id="restricted_v1")}
+            limited = limited_release(current, data, reason_code="review_unavailable")
+            if limited is not None:
+                return limited
         raise
     finally:
         model.current_node.reset(node_token)
+
+
+def degradable(exc: BaseException) -> bool:
+    """Only transient failures degrade; configuration errors must stay visible."""
+    if isinstance(exc, (asyncio.CancelledError, StageRejected, RunBudgetExceeded, ContextBudgetError)):
+        return False
+    return model.failure_details(exc).get("category") != "authentication"
+
+
+def limited_release(state, data, *, reason_code, details=(), blocked=()):
+    """Publish the three perspectives with explicit limits instead of nothing."""
+    from .limited import compose
+    current = {**state, "workflow_state": data}
+    current.update(response=compose(state, data, reason_code=reason_code, details=details, blocked=blocked),
+                   intent_type="safety_advisory", agent_stop="limited", pending_question="", pending_inquiry={},
+                   preliminary_analysis=True, analysis_only=True, limited_reason=reason_code)
+    try:
+        released = finish_auxiliary(current, template_id=LIMITED_TEMPLATE)
+    except (asyncio.CancelledError, StageRejected, RunBudgetExceeded, ContextBudgetError):
+        raise
+    except Exception:
+        from ..conversation_store import diagnostic
+        diagnostic(state.get("run_id"), "reviewer", "limited_fallback_failed", {"reason": reason_code})
+        return None
+    return {**released, "limited_reason": reason_code, "agent_stop": "limited", "intent_type": "safety_advisory"}
 
 
 def finish_auxiliary(state, template_id=None):
@@ -412,6 +466,10 @@ def finish_auxiliary(state, template_id=None):
         template_id = "requirements_v1" if current.get("intent_type") == "requirements" else "unavailable_v1" if "preflight_unavailable" in current.get("preflight", {}).get("risk_categories", []) else "clarification_v1" if current.get("intent_type") == "consult" else "preflight_v1"
     if template_id == "restricted_v1":
         current.update(response=RESTRICTED, intent_type="safety_rejected")
+    elif template_id == LIMITED_TEMPLATE:
+        if not current.get("response"):
+            raise ValueError("Missing restricted clinical summary")
+        current["intent_type"] = "safety_advisory"
     elif template_id == "unavailable_v1":
         from ..safety_context import response_for
         current["response"] = response_for(current["safety_state"], current["preflight"])
@@ -428,7 +486,7 @@ def finish_auxiliary(state, template_id=None):
         current["intent_type"] = "consult"
     elif template_id == "clarification_v1" and not current.get("response"):
         raise ValueError("Missing deterministic clarification")
-    if template_id not in {"requirements_v1", "preflight_v1", "unavailable_v1", "clarification_v1", "restricted_v1"}:
+    if template_id not in {"requirements_v1", "preflight_v1", "unavailable_v1", "clarification_v1", "restricted_v1", LIMITED_TEMPLATE}:
         raise ValueError("Unknown response template")
     current.update(consultation_notes=[])
     draft = freeze(current, data, template_id=template_id)

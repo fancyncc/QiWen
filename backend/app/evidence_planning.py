@@ -55,7 +55,10 @@ def requirement(state, query=None):
 async def enrich_plan(state, plan, need):
     from . import model
     result = {**plan, "evidence_requirement": need.model_dump()}
-    if model.MODEL_MODE == "mock":
+    if model.MODEL_MODE == "mock" or state.get("identity_mode") == "clinical" or state.get("symptoms"):
+        # Clinical recall already uses the verified finding/term catalogue.
+        # Its model-written query proposals were not used; do not spend a
+        # provider request merely to choose the configured retrieval mode.
         return result
     try:
         # This optional planner shares the tool's deadline with retrieval and
